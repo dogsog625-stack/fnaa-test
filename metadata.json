@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Five Night\u0027s At Axcel",
+  "description": "Here lies a hidden secret.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
