@@ -15,7 +15,8 @@ export type GameState =
   | 'GAME_OVER_CUTSCENE'
   | 'GAME_OVER'
   | 'NIGHT_COMPLETE'
-  | 'NIGHT_6_ENDING';
+  | 'NIGHT_6_ENDING'
+  | 'SECRET_ENDING';
 
 export type CameraId =
   | 'CAM_1A'

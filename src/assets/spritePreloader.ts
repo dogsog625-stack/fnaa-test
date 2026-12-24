@@ -93,6 +93,11 @@ export const NIGHT_6_SPRITES: readonly string[] = [
   '/assets/aistudio/withered_ng_jumpscare_9f24e69b.webp',
   '/assets/aistudio/withered_tai_jumpscare_f9a85644.webp',
   '/assets/aistudio/withered_keele_jumpscare_eb85a4f4.webp',
+
+  // Night 6 Shadow Wynce Easter Egg
+  '/assets/aistudio/shadow_wynce_cam_014_6cb7bc09.webp',
+  '/assets/aistudio/shadow_wynce_cam_014_2_0e7ae96e.webp',
+  '/assets/aistudio/shadow_wynce_fr_576a12ca.webp',
 ];
 
 export const CUTSCENE_AND_ENDING_SPRITES: readonly string[] = [

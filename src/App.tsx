@@ -23,12 +23,17 @@ import { Night2CutsceneScreen } from './components/Night2CutsceneScreen';
 import { Night3CutsceneScreen } from './components/Night3CutsceneScreen';
 import { Night4CutsceneScreen } from './components/Night4CutsceneScreen';
 import { Night6NeutralEndingScreen } from './components/Night6NeutralEndingScreen';
+import { SecretEndingScreen } from './components/SecretEndingScreen';
 import { ItsMeOverlay } from './components/ItsMeOverlay';
 import { OfficeView } from './components/OfficeView';
 import { StartupWarningScreen } from './components/StartupWarningScreen';
 import { prewarmTitleHeadCrops, TitleScreen } from './components/TitleScreen';
 import { night6Audio } from './night6/night6Audio';
 import { Night6HellView } from './night6/Night6HellView';
+import {
+  gameplayReplayStore,
+  REPLAY_CAPTURE_INTERVAL_MS,
+} from './replay/gameplayReplayStore';
 import {
   CCTV_MOVEMENT_STATIC_DURATION_MS,
   useCctvMovementStatic,
@@ -502,6 +507,91 @@ export default function App() {
     const found = animatronics.find((a) => a.location === 'RIGHT_DOOR');
     return found ? found.id : null;
   }, [animatronics]);
+
+  const replaySnapRef = useRef({
+    pan: 0,
+    leftDoorClosed: false,
+    rightDoorClosed: false,
+    leftLightOn: false,
+    rightLightOn: false,
+    fanOn: true,
+    powerOut: false,
+    cameraOpen: false,
+    activeCamera: 'CAM_1A' as CameraId,
+    leftDoorAnimatronic: null as AnimatronicId | null,
+    rightDoorAnimatronic: null as AnimatronicId | null,
+    goldenWynceActive: false,
+    whiteTaiActive: false,
+    funtimeNgArmedActive: false,
+    hourLabel: '12:00 AM',
+    night: 1,
+    keeleHeatStage: 0 as 0 | 1 | 2 | 3 | 4,
+    showCheongInCam5: false,
+  });
+
+  const keeleEntry = animatronics.find((a) => a.id === 'keele');
+  replaySnapRef.current = {
+    pan,
+    leftDoorClosed,
+    rightDoorClosed,
+    leftLightOn,
+    rightLightOn,
+    fanOn,
+    powerOut: gameState === 'POWER_OUT',
+    cameraOpen,
+    activeCamera,
+    leftDoorAnimatronic,
+    rightDoorAnimatronic,
+    goldenWynceActive,
+    whiteTaiActive,
+    funtimeNgArmedActive: night1FuntimeArmedActive,
+    hourLabel,
+    night: selectedNight,
+    keeleHeatStage: (keeleEntry?.heatStage ?? 0) as 0 | 1 | 2 | 3 | 4,
+    showCheongInCam5: cheongCamera === 'CAM_5',
+  };
+
+  useEffect(() => {
+    if (gameState !== 'PLAYING' || isNight6EngineActive(selectedNight, customNightMode)) {
+      return;
+    }
+
+    const captureTick = () => {
+      const s = replaySnapRef.current;
+      const now = Date.now();
+      gameplayReplayStore.recordFrame('night1_5', {
+        t: now,
+        pan: s.pan,
+        leftDoorClosed: s.leftDoorClosed,
+        rightDoorClosed: s.rightDoorClosed,
+        leftLightOn: s.leftLightOn,
+        rightLightOn: s.rightLightOn,
+        fanOn: s.fanOn,
+        powerOut: s.powerOut,
+        cameraOpen: s.cameraOpen,
+        leftDoorAnimatronic: s.leftDoorAnimatronic,
+        rightDoorAnimatronic: s.rightDoorAnimatronic,
+        goldenWynceActive: s.goldenWynceActive,
+        whiteTaiActive: s.whiteTaiActive,
+        funtimeNgArmedActive: s.funtimeNgArmedActive,
+        hourLabel: s.hourLabel,
+        night: s.night,
+      });
+
+      if (s.cameraOpen && s.activeCamera === 'CAM_5') {
+        gameplayReplayStore.recordFrame('cam8', {
+          t: now,
+          heatStage: s.keeleHeatStage,
+          showCheong: s.showCheongInCam5,
+          night: s.night,
+        });
+      }
+    };
+
+    captureTick();
+    const id = window.setInterval(captureTick, REPLAY_CAPTURE_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [customNightMode, gameState, selectedNight]);
 
   const stopNight1FuntimeArmed = useCallback((resetTriggerFlags = false) => {
     const t = night1FuntimeTimersRef.current;
@@ -2106,8 +2196,8 @@ export default function App() {
   const isLiveOfficeJumpscare = gameState === 'JUMPSCARE' && attacker !== 'white_tai';
 
   const earnedStars =
-    (beatenNights.has(4) ? 1 : 0) +
-    (beatenNights.has(5) ? 1 : 0) +
+    (beatenNights.has(4) || savedNight >= 6 ? 1 : 0) +
+    (beatenNights.has(5) || savedNight >= 6 ? 1 : 0) +
     (beatenNights.has(6) ? 1 : 0);
 
   let stageContent: React.ReactNode;
@@ -2134,6 +2224,11 @@ export default function App() {
         initialClassicLevels={customClassicLevels}
         initialNight6Levels={customNight6Levels}
         audioPaused={forFunPhase > 0}
+        onOpenSecretEnding={() => {
+          soundEngine.stopAmbience();
+          soundEngine.stopRandomAmbience();
+          setGameState('SECRET_ENDING');
+        }}
       />
     );
   } else if (gameState === 'NIGHT_1_NEWSPAPER') {
@@ -2199,6 +2294,8 @@ export default function App() {
     );
   } else if (gameState === 'NIGHT_6_ENDING') {
     stageContent = <Night6NeutralEndingScreen onComplete={exitToMenu} />;
+  } else if (gameState === 'SECRET_ENDING') {
+    stageContent = <SecretEndingScreen onReturnToTitle={exitToMenu} />;
   } else {
     const isNight6View = isNight6EngineActive(selectedNight, customNightMode);
     const isCustomClassic = selectedNight === 7 && customNightMode === 'classic';

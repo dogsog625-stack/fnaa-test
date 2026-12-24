@@ -9,6 +9,7 @@ import {
   KEELE_BANG_SPRITE_SRCS,
   KEELE_FLEE_SPRITE_SRC,
   NIGHT6_CAMERAS,
+  SHADOW_WYNCE_CAM_014_SRCS,
   type Night6CameraId,
   type Night6KeeleState,
   type Night6ThreatState,
@@ -19,6 +20,8 @@ interface Night6CameraRoomSceneProps {
   threats: Night6ThreatState[];
   keele: Night6KeeleState;
   phoneRinging: boolean;
+  shadowWynceVariant?: 0 | 1 | null;
+  onShadowWyncePosterClick?: () => void;
 }
 
 export const Night6CameraRoomScene: React.FC<Night6CameraRoomSceneProps> = ({
@@ -26,6 +29,8 @@ export const Night6CameraRoomScene: React.FC<Night6CameraRoomSceneProps> = ({
   threats,
   keele,
   phoneRinging,
+  shadowWynceVariant = null,
+  onShadowWyncePosterClick,
 }) => {
   const camMeta =
     NIGHT6_CAMERAS.find((c) => c.id === cameraId) ?? NIGHT6_CAMERAS[0];
@@ -930,6 +935,23 @@ export const Night6CameraRoomScene: React.FC<Night6CameraRoomSceneProps> = ({
           }}
         />
 
+        {/* Easter Egg: Clickable Circular Poster next to EXAMS 1988 in CAM_014 */}
+        {cameraId === 'CAM_014' && onShadowWyncePosterClick && (
+          <button
+            type="button"
+            onClick={onShadowWyncePosterClick}
+            aria-label="Inspect poster"
+            className="absolute bg-transparent border-0 p-0 m-0 cursor-pointer pointer-events-auto focus:outline-none z-20"
+            style={{
+              left: '34.67%',
+              top: '20.44%',
+              width: '7.83%',
+              height: '26.22%',
+              clipPath: 'polygon(0% 3.4%, 100% 0%, 100% 88.7%, 0% 100%)',
+            }}
+          />
+        )}
+
         {/* Wall Phone Ring Visual Pulse Inside Camera Feed */}
         {phoneRinging && (
           <div
@@ -1073,6 +1095,30 @@ export const Night6CameraRoomScene: React.FC<Night6CameraRoomSceneProps> = ({
       {/* Lens-Close Foreground Sprites Anchored Flush to Bottom of Camera Viewport */}
       {foregroundThreats.map((threat) =>
         renderThreatSprite(threat, getCameraSpritePose(cameraId, threat.id))
+      )}
+
+      {/* Easter Egg: Shadow Wynce Foreground Upper-Body Apparition (upfront, right of Tai, slightly overlapping Withered Wynce) */}
+      {cameraId === 'CAM_014' && shadowWynceVariant !== null && (
+        <div
+          className="absolute -translate-x-1/2 pointer-events-none flex items-end justify-center"
+          style={{
+            left: '70.5%',
+            bottom: '-14%',
+            height: '92%',
+            zIndex: 31,
+          }}
+        >
+          <img
+            src={SHADOW_WYNCE_CAM_014_SRCS[shadowWynceVariant]}
+            alt="Shadow Wynce"
+            draggable={false}
+            className="relative h-full w-auto max-w-none object-contain pointer-events-none select-none"
+            style={{
+              filter:
+                'brightness(0.68) contrast(1.22) saturate(0.72) drop-shadow(0 16px 24px rgba(0, 0, 0, 0.96))',
+            }}
+          />
+        </div>
       )}
     </div>
   );

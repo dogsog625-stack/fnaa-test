@@ -32,6 +32,8 @@ interface Night6CctvOverlayProps {
   onRepairPhone: (id: Night6CameraId) => void;
   staticBurstAlpha: number;
   movementStaticUntilByCameraRef?: React.MutableRefObject<Record<string, number>>;
+  shadowWynceVariant?: 0 | 1 | null;
+  onShadowWyncePosterClick?: () => void;
 }
 
 export const Night6CctvOverlay: React.FC<Night6CctvOverlayProps> = ({
@@ -45,6 +47,8 @@ export const Night6CctvOverlay: React.FC<Night6CctvOverlayProps> = ({
   onRepairPhone,
   staticBurstAlpha,
   movementStaticUntilByCameraRef,
+  shadowWynceVariant = null,
+  onShadowWyncePosterClick,
 }) => {
   const uid = useId();
   const grainFilterId = `n6-cam-film-grain-${uid}`;
@@ -363,7 +367,7 @@ export const Night6CctvOverlay: React.FC<Night6CctvOverlayProps> = ({
                 <CylindricalStage
                   curveStrength={DEFAULT_CURVE_STRENGTH}
                   horizontalFov={DEFAULT_HORIZONTAL_FOV}
-                  interactive={false}
+                  interactive={activeCamera === 'CAM_014' && !isLockedOut}
                 >
                   <div
                     className="relative -top-[2px] h-[calc(100%+4px)] will-change-transform"
@@ -379,6 +383,10 @@ export const Night6CctvOverlay: React.FC<Night6CctvOverlayProps> = ({
                       threats={presentThreats}
                       keele={keele}
                       phoneRinging={activePhone.cueing || activePhone.ringFlashRemaining > 0}
+                      shadowWynceVariant={shadowWynceVariant}
+                      onShadowWyncePosterClick={
+                        !isLockedOut ? onShadowWyncePosterClick : undefined
+                      }
                     />
                   </div>
                 </CylindricalStage>

@@ -4,6 +4,7 @@ import {
   KEELE_FLEE_SOUND_SRC,
   KEELE_VENT_CRAWL_SOUND_SRC,
   PROP_CLICK_SOUND_SRC,
+  SHADOW_WYNCE_SOUND_SRC,
   type Night6PropId,
 } from './types';
 
@@ -29,6 +30,8 @@ class Night6AudioEngine {
   private dexVmAudio: HTMLAudioElement | null = null;
   private dexVmPlaying = false;
   private dexVmCancel: (() => void) | null = null;
+  private shadowWynceAudio: HTMLAudioElement | null = null;
+  private shadowWynceCancel: (() => void) | null = null;
   private ambienceWanted = false;
   private pendingUnlockHandler: (() => void) | null = null;
   private phoneRingCancel: (() => void) | null = null;
@@ -59,6 +62,17 @@ class Night6AudioEngine {
       this.dexVmAudio.volume = this.muted ? 0 : 0.95;
     }
     return this.dexVmAudio;
+  }
+
+  private ensureShadowWynceAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.shadowWynceAudio) {
+      this.shadowWynceAudio = new Audio(SHADOW_WYNCE_SOUND_SRC);
+      this.shadowWynceAudio.preload = 'auto';
+      this.shadowWynceAudio.loop = false;
+      this.shadowWynceAudio.volume = this.muted ? 0 : 0.95;
+    }
+    return this.shadowWynceAudio;
   }
 
   private ensureKeeleBangSounds(): [HTMLAudioElement, HTMLAudioElement][] {
@@ -218,6 +232,9 @@ class Night6AudioEngine {
     if (this.dexVmAudio) {
       this.dexVmAudio.volume = muted ? 0 : 0.95;
     }
+    if (this.shadowWynceAudio) {
+      this.shadowWynceAudio.volume = muted ? 0 : 0.95;
+    }
   }
 
   public startArchiveDrone() {
@@ -232,6 +249,7 @@ class Night6AudioEngine {
     this.ensureKeeleVentCrawlAudio();
     this.ensurePropClickPool();
     this.ensureDexVmAudio();
+    this.ensureShadowWynceAudio();
     this.ensureContext();
 
     const ambience = this.ensureNight6AmbienceAudio();
@@ -466,6 +484,7 @@ class Night6AudioEngine {
     this.stopCheongGlitch();
     this.stopKeeleAudio();
     this.stopCassetteDexVm();
+    this.stopShadowWynce();
     for (const audio of this.propClickPool) {
       try {
         audio.pause();
@@ -913,6 +932,98 @@ class Night6AudioEngine {
       return;
     }
     this.playPropClick();
+  }
+
+  public stopShadowWynce() {
+    this.shadowWynceCancel?.();
+    this.shadowWynceCancel = null;
+    if (this.shadowWynceAudio) {
+      try {
+        this.shadowWynceAudio.pause();
+        this.shadowWynceAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public playShadowWynceCue(onEnded?: () => void): () => void {
+    this.shadowWynceCancel?.();
+    const audio = this.ensureShadowWynceAudio();
+    let settled = false;
+    let fallbackTimer = 0;
+
+    const cleanup = () => {
+      window.clearTimeout(fallbackTimer);
+      if (audio) {
+        audio.removeEventListener('ended', handleEnded);
+        audio.removeEventListener('error', handleError);
+      }
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (this.shadowWynceCancel === cancel) {
+        this.shadowWynceCancel = null;
+      }
+      onEnded?.();
+    };
+
+    const handleEnded = () => finish();
+    const handleError = () => {
+      // Keep the 6-second apparition duration if audio fails to decode or play
+      window.clearTimeout(fallbackTimer);
+      fallbackTimer = window.setTimeout(finish, 6000);
+    };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (audio) {
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          // ignore
+        }
+      }
+      if (this.shadowWynceCancel === cancel) {
+        this.shadowWynceCancel = null;
+      }
+    };
+
+    this.shadowWynceCancel = cancel;
+
+    const expectedMs =
+      audio && Number.isFinite(audio.duration) && audio.duration > 0
+        ? Math.ceil(audio.duration * 1000) + 150
+        : 6000;
+    fallbackTimer = window.setTimeout(finish, expectedMs);
+
+    if (!audio) {
+      return cancel;
+    }
+
+    try {
+      audio.volume = this.muted ? 0 : 0.95;
+      audio.pause();
+      audio.currentTime = 0;
+      audio.addEventListener('ended', handleEnded);
+      audio.addEventListener('error', handleError);
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Keep the 6-second visual duration even if autoplay is blocked
+        });
+      }
+    } catch {
+      // Fallback timer will finish at ~6 seconds
+    }
+
+    return cancel;
   }
 }
 

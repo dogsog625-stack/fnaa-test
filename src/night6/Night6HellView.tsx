@@ -7,7 +7,14 @@ import {
   DEFAULT_CURVE_STRENGTH,
   DEFAULT_HORIZONTAL_FOV,
 } from '../data/cameras';
-import { useCctvMovementStatic } from '../hooks/useCctvMovementStatic';
+import {
+  CCTV_MOVEMENT_STATIC_DURATION_MS,
+  useCctvMovementStatic,
+} from '../hooks/useCctvMovementStatic';
+import {
+  gameplayReplayStore,
+  REPLAY_CAPTURE_INTERVAL_MS,
+} from '../replay/gameplayReplayStore';
 import type { CustomNight6Levels, JumpscareId } from '../types/game';
 import { Night6CctvOverlay } from './Night6CctvMap';
 import { night6Audio } from './night6Audio';
@@ -20,6 +27,7 @@ import {
   PHONE_AUTO_REPAIR_DELAY_SECONDS,
   PHONE_MAX_USES,
   PHONE_REPAIR_SECONDS,
+  SHADOW_WYNCE_HALL_SRC,
   WITHERED_CHEONG_CAM_SRC,
   type Night6CameraId,
   type Night6CheongState,
@@ -30,6 +38,8 @@ import {
   type Night6ThreatId,
   type Night6ThreatNode,
   type Night6ThreatState,
+  type ShadowWynceCamPhase,
+  type ShadowWynceHallPhase,
 } from './types';
 
 interface Night6HellViewProps {
@@ -389,6 +399,9 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
   const [powerStripOn, setPowerStripOn] = useState<boolean>(true);
   const [cassetteSpinning, setCassetteSpinning] = useState<boolean>(false);
   const [shredderActive, setShredderActive] = useState<boolean>(false);
+  const [shadowWynceVariant, setShadowWynceVariant] = useState<0 | 1 | null>(null);
+  const [shadowWynceHallPhase, setShadowWynceHallPhase] =
+    useState<ShadowWynceHallPhase>('NONE');
 
   const simRef = useRef({
     isPlaying,
@@ -425,6 +438,14 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
   const phoneBreakTimersRef = useRef<number[]>([]);
   const keeleRepelTimerRef = useRef<number | null>(null);
   const keeleRepelDeadlineRef = useRef<number>(0);
+  const shadowWynceCamPhaseRef = useRef<ShadowWynceCamPhase>('IDLE');
+  const shadowWynceHallPhaseRef = useRef<ShadowWynceHallPhase>('NONE');
+  const shadowWynceTimerRef = useRef<number | null>(null);
+  const shadowWynceAudioCancelRef = useRef<(() => void) | null>(null);
+  const panRef = useRef<number>(pan);
+  const hourLabelRef = useRef<string>(hourLabel);
+  panRef.current = pan;
+  hourLabelRef.current = hourLabel;
   const touchDragRef = useRef<{
     startX: number;
     startPan: number;
@@ -525,12 +546,25 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     [clearKeeleRepelTimer]
   );
 
+  const clearShadowWynceEffects = useCallback(() => {
+    if (shadowWynceTimerRef.current !== null) {
+      window.clearTimeout(shadowWynceTimerRef.current);
+      shadowWynceTimerRef.current = null;
+    }
+    shadowWynceAudioCancelRef.current?.();
+    shadowWynceAudioCancelRef.current = null;
+    shadowWynceCamPhaseRef.current = 'IDLE';
+    setShadowWynceVariant(null);
+    night6Audio.stopShadowWynce();
+  }, []);
+
   const clearPendingPhoneEffects = useCallback(() => {
     phoneRingCancelRef.current?.();
     phoneRingCancelRef.current = null;
     cheongGlitchCancelRef.current?.();
     cheongGlitchCancelRef.current = null;
     clearKeeleRepelTimer();
+    clearShadowWynceEffects();
     for (const tid of phoneBreakTimersRef.current) {
       window.clearTimeout(tid);
     }
@@ -538,7 +572,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     simRef.current.activePhoneCue = null;
     simRef.current.pendingHallLures = {};
     night6Audio.stopPhoneAudio();
-  }, [clearKeeleRepelTimer]);
+  }, [clearKeeleRepelTimer, clearShadowWynceEffects]);
 
   const handleToggleCamera = useCallback(() => {
     const s = simRef.current;
@@ -610,10 +644,69 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     }
   }, []);
 
+  const handleShadowWyncePosterClick = useCallback(() => {
+    const s = simRef.current;
+    if (
+      !s.isPlaying ||
+      s.breachTriggered ||
+      !s.cameraOpen ||
+      s.activeCamera !== 'CAM_014' ||
+      s.cheong.phase === 'LOCKED_OUT' ||
+      shadowWynceCamPhaseRef.current !== 'IDLE'
+    ) {
+      return;
+    }
+
+    const pickedVariant: 0 | 1 = Math.random() < 0.5 ? 0 : 1;
+    shadowWynceCamPhaseRef.current = 'APPEAR_STATIC';
+    startCctvStaticForCameras(['CAM_014'], CCTV_MOVEMENT_STATIC_DURATION_MS);
+
+    shadowWynceTimerRef.current = window.setTimeout(() => {
+      shadowWynceTimerRef.current = null;
+      const curr = simRef.current;
+      if (!curr.isPlaying || curr.breachTriggered) {
+        shadowWynceCamPhaseRef.current = 'IDLE';
+        return;
+      }
+
+      shadowWynceCamPhaseRef.current = 'VISIBLE';
+      setShadowWynceVariant(pickedVariant);
+
+      shadowWynceAudioCancelRef.current = night6Audio.playShadowWynceCue(() => {
+        shadowWynceAudioCancelRef.current = null;
+        const after = simRef.current;
+        if (!after.isPlaying || after.breachTriggered) {
+          shadowWynceCamPhaseRef.current = 'IDLE';
+          setShadowWynceVariant(null);
+          return;
+        }
+
+        setShadowWynceVariant(null);
+        shadowWynceCamPhaseRef.current = 'IDLE';
+        startCctvStaticForCameras(['CAM_014'], CCTV_MOVEMENT_STATIC_DURATION_MS);
+
+        if (shadowWynceHallPhaseRef.current === 'NONE') {
+          shadowWynceHallPhaseRef.current = 'WAITING';
+          setShadowWynceHallPhase('WAITING');
+        }
+      });
+    }, CCTV_MOVEMENT_STATIC_DURATION_MS);
+  }, [startCctvStaticForCameras]);
+
   const handleTriggerFlash = useCallback(() => {
     const s = simRef.current;
     if (!s.isPlaying || s.cameraOpen) return;
     if (s.flashCooldownRemaining > 0) return;
+
+    // One-time harmless Shadow Wynce hallway surprise:
+    // Flash #1 shows him on stage 3 (WAITING -> SEEN); Flash #2 removes him (SEEN -> GONE).
+    if (shadowWynceHallPhaseRef.current === 'WAITING') {
+      shadowWynceHallPhaseRef.current = 'SEEN';
+      setShadowWynceHallPhase('SEEN');
+    } else if (shadowWynceHallPhaseRef.current === 'SEEN') {
+      shadowWynceHallPhaseRef.current = 'GONE';
+      setShadowWynceHallPhase('GONE');
+    }
 
     s.flashRemaining = FLASH_DURATION_SECONDS;
     s.flashCooldownRemaining = FLASH_COOLDOWN_SECONDS;
@@ -821,6 +914,8 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
       clearPendingPhoneEffects();
       night6Audio.stopArchiveDrone();
       resetCctvStatic();
+      shadowWynceHallPhaseRef.current = 'NONE';
+      setShadowWynceHallPhase('NONE');
       simRef.current.cassetteSpinning = false;
       setCassetteSpinning(false);
     }
@@ -1377,6 +1472,50 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     triggerKeeleFlee,
   ]);
 
+  // Lightweight Night 6 replay snapshot capture for Secret Ending monitor
+  useEffect(() => {
+    if (!isPlaying) return;
+
+    const captureTick = () => {
+      const s = simRef.current;
+      if (!s.isPlaying || s.breachTriggered) return;
+
+      const flashNorm = Math.max(
+        0,
+        Math.min(1, s.flashRemaining / FLASH_DURATION_SECONDS)
+      );
+      const flashGlow = !s.cameraOpen && flashNorm > 0 ? Math.pow(flashNorm, 0.65) : 0;
+      const hallThreats = s.threats
+        .filter(
+          (
+            t
+          ): t is Night6ThreatState & {
+            node: 'HALL_FAR' | 'HALL_MID' | 'HALL_NEAR';
+          } =>
+            t.aggression > 0 &&
+            (t.node === 'HALL_FAR' ||
+              t.node === 'HALL_MID' ||
+              t.node === 'HALL_NEAR')
+        )
+        .map((t) => ({ id: t.id, node: t.node }));
+
+      gameplayReplayStore.recordFrame('night6', {
+        t: Date.now(),
+        pan: panRef.current,
+        flashGlow,
+        cameraOpen: s.cameraOpen,
+        activeCamera: s.activeCamera,
+        hourLabel: hourLabelRef.current,
+        hallThreats,
+        shadowWynceSeenInHall: shadowWynceHallPhaseRef.current === 'SEEN',
+      });
+    };
+
+    captureTick();
+    const id = window.setInterval(captureTick, REPLAY_CAPTURE_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [isPlaying]);
+
   const translatePercent = -((pan + 1) / 2) * 28;
   const awakeThreats = threats.filter((t) => t.aggression > 0);
   const hallwayVisibleThreats = awakeThreats.filter(
@@ -1591,6 +1730,26 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
               ))}
 
               {/* HALL_NEAR Stage 3 Dedicated Hallway Sprites (towering proportionately high over desk, always solid under room darkness mask) */}
+              {shadowWynceHallPhase === 'SEEN' && (
+                <div
+                  className="absolute bottom-[-56%] -translate-x-1/2 h-[158%] pointer-events-none flex items-end justify-center z-[29]"
+                  style={{
+                    left: hallNearThreats.length > 0 ? '36%' : '50%',
+                  }}
+                >
+                  <img
+                    src={SHADOW_WYNCE_HALL_SRC}
+                    alt="Shadow Wynce"
+                    draggable={false}
+                    className="relative h-full w-auto max-w-none object-contain pointer-events-none select-none"
+                    style={{
+                      filter:
+                        'brightness(0.58) contrast(1.34) saturate(0.82) drop-shadow(0 20px 28px rgba(0, 0, 0, 0.98))',
+                    }}
+                  />
+                </div>
+              )}
+
               {hallNearThreats.map((threat, idx) => (
                 <div
                   key={threat.id}
@@ -2347,6 +2506,8 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
           onRepairPhone={handleRepairPhone}
           staticBurstAlpha={staticBurstAlpha}
           movementStaticUntilByCameraRef={cctvStaticUntilRef}
+          shadowWynceVariant={shadowWynceVariant}
+          onShadowWyncePosterClick={handleShadowWyncePosterClick}
         />
       )}
 

@@ -4,6 +4,10 @@ import { preloadImage, TITLE_BG_SRC } from '../assets/spritePreloader';
 import { getTitleAudio } from '../audio/titleAudio';
 import { soundEngine } from '../audio/soundEngine';
 import {
+  gameplayReplayStore,
+  useReplayConfigSnapshot,
+} from '../replay/gameplayReplayStore';
+import {
   DEFAULT_CUSTOM_CLASSIC_LEVELS,
   DEFAULT_CUSTOM_NIGHT6_LEVELS,
   type CustomClassicLevels,
@@ -68,6 +72,7 @@ interface TitleScreenProps {
   initialClassicLevels?: CustomClassicLevels;
   initialNight6Levels?: CustomNight6Levels;
   audioPaused?: boolean;
+  onOpenSecretEnding?: () => void;
 }
 
 type HeadId = 'left' | 'middle' | 'right';
@@ -193,9 +198,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   initialClassicLevels,
   initialNight6Levels,
   audioPaused = false,
+  onOpenSecretEnding,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
+  const replayConfig = useReplayConfigSnapshot();
   const [extrasTab, setExtrasTab] = useState<ExtrasTab>('dev_notes');
   const [customView, setCustomView] = useState<CustomNightView>('select');
   const [classicLevels, setClassicLevels] = useState<CustomClassicLevels>(() => ({
@@ -932,6 +939,71 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </span>
                 <span>Extras</span>
               </button>
+            )}
+
+            {onOpenSecretEnding && (
+              <div className="mt-1 flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playCameraSwitch();
+                    onOpenSecretEnding();
+                  }}
+                  className="group relative py-1 pl-0 pr-3 bg-transparent border-0 text-slate-300/80 hover:text-white font-mono text-sm tracking-wider flex items-center transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-full pr-2 inline-block text-right opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity pointer-events-none"
+                  >
+                    &gt;&gt;
+                  </span>
+                  <span>Go to Secret Ending</span>
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-wider text-slate-300/75 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playCameraSwitch();
+                      gameplayReplayStore.setCaptureEnabled(!replayConfig.captureEnabled);
+                    }}
+                    className={`px-1.5 py-0.5 border cursor-pointer transition-colors ${
+                      replayConfig.captureEnabled
+                        ? 'border-emerald-400/70 text-emerald-300 bg-black/50'
+                        : 'border-slate-500/60 text-slate-400 bg-black/40'
+                    }`}
+                  >
+                    Cap: {replayConfig.captureEnabled ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playCameraSwitch();
+                      gameplayReplayStore.setForceFallback(!replayConfig.forceFallback);
+                    }}
+                    className={`px-1.5 py-0.5 border cursor-pointer transition-colors ${
+                      replayConfig.forceFallback
+                        ? 'border-amber-400/70 text-amber-300 bg-black/50'
+                        : 'border-slate-500/60 text-slate-400 bg-black/40'
+                    }`}
+                  >
+                    Fallback: {replayConfig.forceFallback ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playCameraSwitch();
+                      gameplayReplayStore.clearAll();
+                    }}
+                    className="px-1.5 py-0.5 border border-slate-500/60 text-slate-300 hover:text-white hover:border-white bg-black/40 cursor-pointer transition-colors"
+                  >
+                    Clear
+                  </button>
+                  <span className="text-slate-400/90 tabular-nums">
+                    N1-5:{replayConfig.counts.night1_5} N6:{replayConfig.counts.night6} C8:{replayConfig.counts.cam8}
+                  </span>
+                </div>
+              </div>
             )}
           </div>
         </main>

@@ -109,6 +109,20 @@ export const PROP_CLICK_SOUND_SRC =
 export const CASSETTE_DEX_VM_SOUND_SRC =
   '/assets/aistudio/dex_vm_dc707611.wav';
 
+export const SHADOW_WYNCE_CAM_014_SRCS = [
+  '/assets/aistudio/shadow_wynce_cam_014_6cb7bc09.webp',
+  '/assets/aistudio/shadow_wynce_cam_014_2_0e7ae96e.webp',
+] as const;
+
+export const SHADOW_WYNCE_HALL_SRC =
+  '/assets/aistudio/shadow_wynce_fr_576a12ca.webp';
+
+export const SHADOW_WYNCE_SOUND_SRC =
+  '/assets/aistudio/Phantom_Puppet_Sound_ff7dc5f8.mp3';
+
+export type ShadowWynceCamPhase = 'IDLE' | 'APPEAR_STATIC' | 'VISIBLE';
+export type ShadowWynceHallPhase = 'NONE' | 'WAITING' | 'SEEN' | 'GONE';
+
 export interface Night6RoomSpriteSlot {
   leftPercent: number;
   bottomPercent: number;
