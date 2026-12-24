@@ -8,7 +8,7 @@ import {
   DEFAULT_HORIZONTAL_FOV,
 } from '../data/cameras';
 import { useCctvMovementStatic } from '../hooks/useCctvMovementStatic';
-import type { JumpscareId } from '../types/game';
+import type { CustomNight6Levels, JumpscareId } from '../types/game';
 import { Night6CctvOverlay } from './Night6CctvMap';
 import { night6Audio } from './night6Audio';
 import { Night6Sprite } from './Night6Sprite';
@@ -33,10 +33,13 @@ import {
 } from './types';
 
 interface Night6HellViewProps {
+  night?: number;
+  customAiLevels?: CustomNight6Levels | null;
   hourLabel: string;
   isPlaying: boolean;
   jumpscareAttacker?: JumpscareId | null;
   onJumpscare: (who: JumpscareId, reason: string) => void;
+  onCameraOpen?: () => void;
 }
 
 const FLASH_DURATION_SECONDS = 1.5;
@@ -46,9 +49,17 @@ const KEELE_REPEL_DELAY_SECONDS = 2.8;
 const KEELE_FLEE_DURATION_SECONDS = 0.25;
 const CHEONG_LOCKOUT_SECONDS = 7.0;
 
-function getCheongDodgeWindowSeconds(hourIndex: number): number {
-  const clamped = Math.max(0, Math.min(5, hourIndex));
-  return Number((1.1 - clamped * 0.12).toFixed(2));
+function getCheongDodgeWindowSeconds(
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): number {
+  if (customAiLevels) {
+    const ai = Math.max(0, Math.min(20, customAiLevels.cheong));
+    if (ai <= 0) return 2.6;
+    const t = (ai - 1) / 19;
+    return Number((2.6 - t * 1.0).toFixed(2));
+  }
+  return hourIndex < 2 ? 2.0 : 1.8;
 }
 
 function getPatrolResetSeconds(
@@ -87,38 +98,67 @@ const NIGHT6_THREAT_AI_BY_HOUR: Record<Night6ThreatId, readonly number[]> = {
   mr_ng: [0, 0, 0, 9, 11, 12],
 };
 
-function getThreatAggressionForHour(id: Night6ThreatId, hourIndex: number): number {
+function getThreatAggressionForHour(
+  id: Night6ThreatId,
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): number {
+  if (customAiLevels) {
+    return Math.max(0, Math.min(20, Math.round(customAiLevels[id])));
+  }
   const table = NIGHT6_THREAT_AI_BY_HOUR[id];
   const clamped = Math.max(0, Math.min(table.length - 1, hourIndex));
   return table[clamped];
 }
 
-function isThreatAwake(id: Night6ThreatId, hourIndex: number): boolean {
-  return getThreatAggressionForHour(id, hourIndex) > 0;
-}
-
-function getKeeleBangDurationSeconds(hourIndex: number): number {
+function getKeeleBangDurationSeconds(
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): number {
+  if (customAiLevels) {
+    const ai = Math.max(1, Math.min(20, customAiLevels.keele));
+    const t = (ai - 1) / 19;
+    return Number((11.0 - t * 5.5).toFixed(2));
+  }
   const clamped = Math.max(2, Math.min(5, hourIndex));
   return Number((9.5 - ((clamped - 2) * 4.0) / 3).toFixed(2));
 }
 
-function getKeeleSpawnRange(hourIndex: number): [number, number] | null {
-  if (hourIndex < 3) return null; // Sleeps during 12 AM - 3 AM; wakes at 3 AM
-  return [30, 30];
+function getKeeleSpawnRange(
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): [number, number] | null {
+  if (customAiLevels) {
+    const ai = Math.max(0, Math.min(20, customAiLevels.keele));
+    if (ai <= 0) return null;
+    const t = (ai - 1) / 19;
+    return [45 - t * 38.5, 55 - t * 45.5];
+  }
+  if (hourIndex < 2) return null; // Sleeps during 12 AM - 2 AM; wakes at 2 AM
+  if (hourIndex === 2) return [30, 30];
+  if (hourIndex === 3) return [20, 20];
+  if (hourIndex === 4) return [13, 18];
+  return [6.6, 9.9];
 }
 
-function getKeeleSpawnDelay(hourIndex: number): number {
-  const range = getKeeleSpawnRange(hourIndex);
+function getKeeleSpawnDelay(
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): number {
+  const range = getKeeleSpawnRange(hourIndex, customAiLevels);
   if (!range) return 30;
   const [minDelay, maxDelay] = range;
   return minDelay + Math.random() * (maxDelay - minDelay);
 }
 
-function createInitialKeeleState(hourIndex = 0): Night6KeeleState {
+function createInitialKeeleState(
+  hourIndex = 0,
+  customAiLevels?: CustomNight6Levels | null
+): Night6KeeleState {
   return {
     phase: 'IDLE',
     room: null,
-    spawnTimer: getKeeleSpawnDelay(hourIndex),
+    spawnTimer: getKeeleSpawnDelay(hourIndex, customAiLevels),
     bangTimer: 0,
     animTimer: 0,
     frame: 0,
@@ -166,23 +206,40 @@ function pickEligibleKeeleRoom(
   return valid[Math.floor(Math.random() * valid.length)];
 }
 
-function getCheongCooldownRange(hourIndex: number): [number, number] | null {
-  if (hourIndex < 3) return null; // Sleeps during 12 AM - 3 AM; wakes at 3 AM
-  return [30, 30];
+function getCheongCooldownRange(
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): [number, number] | null {
+  if (customAiLevels) {
+    const ai = Math.max(0, Math.min(20, customAiLevels.cheong));
+    if (ai <= 0) return null;
+    const t = (ai - 1) / 19;
+    return [45 - t * 39.0, 55 - t * 46.0];
+  }
+  if (hourIndex <= 1) return [20, 20];
+  if (hourIndex <= 3) return [13, 18];
+  if (hourIndex === 4) return [8.5, 13];
+  return [6, 9.3];
 }
 
-function getCheongCooldownDelay(hourIndex: number): number {
-  const range = getCheongCooldownRange(hourIndex);
+function getCheongCooldownDelay(
+  hourIndex: number,
+  customAiLevels?: CustomNight6Levels | null
+): number {
+  const range = getCheongCooldownRange(hourIndex, customAiLevels);
   if (!range) return 30;
   const [minDelay, maxDelay] = range;
   return minDelay + Math.random() * (maxDelay - minDelay);
 }
 
-function createInitialCheongState(hourIndex = 0): Night6CheongState {
+function createInitialCheongState(
+  hourIndex = 0,
+  customAiLevels?: CustomNight6Levels | null
+): Night6CheongState {
   return {
     phase: 'IDLE',
     room: null,
-    cooldownTimer: getCheongCooldownDelay(hourIndex),
+    cooldownTimer: getCheongCooldownDelay(hourIndex, customAiLevels),
     spotTimer: 0,
     glitchActive: false,
     lockoutTimer: 0,
@@ -214,13 +271,16 @@ function createInitialPhones(): Record<Night6CameraId, Night6PhoneState> {
   };
 }
 
-function createInitialThreats(hourIndex = 0): Night6ThreatState[] {
+function createInitialThreats(
+  hourIndex = 0,
+  customAiLevels?: CustomNight6Levels | null
+): Night6ThreatState[] {
   return [
     {
       id: 'mr_wynce',
       name: 'Mr. Wynce',
       node: 'CAM_014',
-      aggression: getThreatAggressionForHour('mr_wynce', hourIndex),
+      aggression: getThreatAggressionForHour('mr_wynce', hourIndex, customAiLevels),
       patrolTimer: 6.5,
       breachTimer: 7.5,
       stunTimer: 0,
@@ -229,7 +289,7 @@ function createInitialThreats(hourIndex = 0): Night6ThreatState[] {
       id: 'mr_ng',
       name: 'Mr. Ng',
       node: 'CAM_013',
-      aggression: getThreatAggressionForHour('mr_ng', hourIndex),
+      aggression: getThreatAggressionForHour('mr_ng', hourIndex, customAiLevels),
       patrolTimer: 5.5,
       breachTimer: 7.2,
       stunTimer: 0,
@@ -238,7 +298,7 @@ function createInitialThreats(hourIndex = 0): Night6ThreatState[] {
       id: 'mr_tai',
       name: 'Mr. Tai',
       node: 'CAM_015',
-      aggression: getThreatAggressionForHour('mr_tai', hourIndex),
+      aggression: getThreatAggressionForHour('mr_tai', hourIndex, customAiLevels),
       patrolTimer: 6.0,
       breachTimer: 7.2,
       stunTimer: 0,
@@ -295,10 +355,13 @@ function nextNodeForThreat(threat: Night6ThreatState): Night6ThreatNode {
 }
 
 export const Night6HellView: React.FC<Night6HellViewProps> = ({
+  night = 6,
+  customAiLevels = null,
   hourLabel,
   isPlaying,
   jumpscareAttacker = null,
   onJumpscare,
+  onCameraOpen,
 }) => {
   const uid = useId();
   const grainFilterId = `n6-office-grain-${uid}`;
@@ -313,13 +376,13 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     createInitialPhones()
   );
   const [threats, setThreats] = useState<Night6ThreatState[]>(() =>
-    createInitialThreats(parseHourIndex(hourLabel))
+    createInitialThreats(parseHourIndex(hourLabel), customAiLevels)
   );
   const [keele, setKeele] = useState<Night6KeeleState>(() =>
-    createInitialKeeleState(parseHourIndex(hourLabel))
+    createInitialKeeleState(parseHourIndex(hourLabel), customAiLevels)
   );
   const [cheong, setCheong] = useState<Night6CheongState>(() =>
-    createInitialCheongState(parseHourIndex(hourLabel))
+    createInitialCheongState(parseHourIndex(hourLabel), customAiLevels)
   );
   const [propFeedback, setPropFeedback] = useState<string | null>(null);
   const [staticBurstAlpha, setStaticBurstAlpha] = useState<number>(0);
@@ -329,6 +392,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
 
   const simRef = useRef({
     isPlaying,
+    customAiLevels,
     hourIndex: parseHourIndex(hourLabel),
     lastHourIndex: parseHourIndex(hourLabel),
     cameraOpen: false,
@@ -338,9 +402,9 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     phones: createInitialPhones(),
     activePhoneCue: null as Night6CameraId | null,
     pendingHallLures: {} as Partial<Record<Night6ThreatId, Night6CameraId>>,
-    threats: createInitialThreats(parseHourIndex(hourLabel)),
-    keele: createInitialKeeleState(parseHourIndex(hourLabel)),
-    cheong: createInitialCheongState(parseHourIndex(hourLabel)),
+    threats: createInitialThreats(parseHourIndex(hourLabel), customAiLevels),
+    keele: createInitialKeeleState(parseHourIndex(hourLabel), customAiLevels),
+    cheong: createInitialCheongState(parseHourIndex(hourLabel), customAiLevels),
     staticBurstAlpha: 0,
     cassetteSpinning: false,
     shredderAnimRemaining: 0,
@@ -349,10 +413,11 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
   });
 
   simRef.current.isPlaying = isPlaying;
+  simRef.current.customAiLevels = customAiLevels;
   simRef.current.hourIndex = parseHourIndex(hourLabel);
 
-  const callbacksRef = useRef({ onJumpscare });
-  callbacksRef.current = { onJumpscare };
+  const callbacksRef = useRef({ onJumpscare, onCameraOpen });
+  callbacksRef.current = { onJumpscare, onCameraOpen };
 
   const feedbackTimerRef = useRef<number>(0);
   const phoneRingCancelRef = useRef<(() => void) | null>(null);
@@ -494,9 +559,12 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     setCameraOpen(next);
     setStaticBurstAlpha(0.9);
     soundEngine.playCameraFlip(next);
+    if (next) {
+      callbacksRef.current.onCameraOpen?.();
+    }
 
     if (!next && s.cheong.phase === 'SPOTTED') {
-      s.cheong = createInitialCheongState(s.hourIndex);
+      s.cheong = createInitialCheongState(s.hourIndex, s.customAiLevels);
       setCheong(s.cheong);
     } else if (
       next &&
@@ -507,7 +575,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
         phase: 'SPOTTED',
         room: s.activeCamera,
         cooldownTimer: 0,
-        spotTimer: getCheongDodgeWindowSeconds(s.hourIndex),
+        spotTimer: getCheongDodgeWindowSeconds(s.hourIndex, s.customAiLevels),
         glitchActive: false,
         lockoutTimer: 0,
       };
@@ -527,14 +595,14 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     soundEngine.playCameraSwitch();
 
     if (s.cheong.phase === 'SPOTTED' && camId !== s.cheong.room) {
-      s.cheong = createInitialCheongState(s.hourIndex);
+      s.cheong = createInitialCheongState(s.hourIndex, s.customAiLevels);
       setCheong(s.cheong);
     } else if (s.cheong.phase === 'WAITING_IN_CAM' && camId === s.cheong.room) {
       s.cheong = {
         phase: 'SPOTTED',
         room: camId,
         cooldownTimer: 0,
-        spotTimer: getCheongDodgeWindowSeconds(s.hourIndex),
+        spotTimer: getCheongDodgeWindowSeconds(s.hourIndex, s.customAiLevels),
         glitchActive: false,
         lockoutTimer: 0,
       };
@@ -944,7 +1012,8 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
           const nextThreats = baseThreats.map((rawThreat) => {
             const currentAggression = getThreatAggressionForHour(
               rawThreat.id,
-              s.hourIndex
+              s.hourIndex,
+              s.customAiLevels
             );
             const justWokeUp = rawThreat.aggression <= 0 && currentAggression > 0;
             if (justWokeUp) {
@@ -1020,20 +1089,20 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
           recordCctvMoves(baseThreats, nextThreats, (t) => t.node);
           s.threats = nextThreats;
 
-          // Advance Keele (sleeps 12 AM - 3 AM; wakes at 3 AM every 30s)
+          // Advance Keele (sleeps 12 AM - 2 AM in Night 6; custom AI 0 disables, 1-20 active all night)
           const k = s.keele;
           if (k.phase === 'IDLE') {
-            const keeleRange = getKeeleSpawnRange(s.hourIndex);
+            const keeleRange = getKeeleSpawnRange(s.hourIndex, s.customAiLevels);
             if (!keeleRange) {
               if (k.spawnTimer !== 30) {
                 s.keele = { ...k, spawnTimer: 30 };
               }
             } else {
               let effectiveSpawnTimer = k.spawnTimer;
-              if (hourChanged) {
+              if (hourChanged && !s.customAiLevels) {
                 effectiveSpawnTimer =
-                  prevHourIndex < 3
-                    ? getKeeleSpawnDelay(s.hourIndex)
+                  prevHourIndex < 2
+                    ? getKeeleSpawnDelay(s.hourIndex, s.customAiLevels)
                     : Math.min(k.spawnTimer, keeleRange[1]);
               }
               const nextSpawn = effectiveSpawnTimer - dt;
@@ -1051,7 +1120,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
                     phase: 'BANGING_VENT',
                     room: targetRoom,
                     spawnTimer: 0,
-                    bangTimer: getKeeleBangDurationSeconds(s.hourIndex),
+                    bangTimer: getKeeleBangDurationSeconds(s.hourIndex, s.customAiLevels),
                     animTimer: KEELE_BANG_INTERVAL_SECONDS,
                     frame: 0,
                     lastBangIndex: firstBangIndex,
@@ -1154,7 +1223,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
             const nextFlee = k.fleeTimer - dt;
             if (nextFlee <= 0) {
               const fledRoom = k.room;
-              s.keele = createInitialKeeleState(s.hourIndex);
+              s.keele = createInitialKeeleState(s.hourIndex, s.customAiLevels);
               if (fledRoom) {
                 startCctvStaticForCameras([fledRoom], 550);
               }
@@ -1176,22 +1245,20 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
             }
           }
 
-          // Advance Withered Cheong (sleeps 12 AM - 3 AM; wakes at 3 AM every 30s)
+          // Advance Withered Cheong (FNaC 2 Withered Penguin-style camera hazard)
           const c = s.cheong;
           if (c.phase === 'IDLE') {
-            const cheongRange = getCheongCooldownRange(s.hourIndex);
+            const cheongRange = getCheongCooldownRange(s.hourIndex, s.customAiLevels);
             if (!cheongRange) {
               if (c.cooldownTimer !== 30) {
                 s.cheong = { ...c, cooldownTimer: 30 };
               }
             } else {
-              let effectiveCooldown = c.cooldownTimer;
-              if (hourChanged) {
-                effectiveCooldown =
-                  prevHourIndex < 3
-                    ? getCheongCooldownDelay(s.hourIndex)
-                    : Math.min(c.cooldownTimer, cheongRange[1]);
-              }
+              const [, maxCheongDelay] = cheongRange;
+              const effectiveCooldown =
+                hourChanged && !s.customAiLevels
+                  ? Math.min(c.cooldownTimer, maxCheongDelay)
+                  : c.cooldownTimer;
               const nextCooldown = effectiveCooldown - dt;
               if (nextCooldown <= 0) {
                 const targetRoom = pickCheongRoom(s.cameraOpen ? s.activeCamera : null);
@@ -1214,7 +1281,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
                 phase: 'SPOTTED',
                 room: c.room,
                 cooldownTimer: 0,
-                spotTimer: getCheongDodgeWindowSeconds(s.hourIndex),
+                spotTimer: getCheongDodgeWindowSeconds(s.hourIndex, s.customAiLevels),
                 glitchActive: false,
                 lockoutTimer: 0,
               };
@@ -1222,7 +1289,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
             }
           } else if (c.phase === 'SPOTTED') {
             if (!s.cameraOpen || s.activeCamera !== c.room) {
-              s.cheong = createInitialCheongState(s.hourIndex);
+              s.cheong = createInitialCheongState(s.hourIndex, s.customAiLevels);
               forceSyncAfterFlash = true;
             } else {
               const nextSpot = c.spotTimer - dt;
@@ -1256,7 +1323,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
             if (nextLockout <= 0) {
               cheongGlitchCancelRef.current?.();
               cheongGlitchCancelRef.current = null;
-              s.cheong = createInitialCheongState(s.hourIndex);
+              s.cheong = createInitialCheongState(s.hourIndex, s.customAiLevels);
               forceSyncAfterFlash = true;
             } else {
               s.cheong = { ...c, lockoutTimer: nextLockout };
@@ -1311,8 +1378,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
   ]);
 
   const translatePercent = -((pan + 1) / 2) * 28;
-  const currentHourIndex = parseHourIndex(hourLabel);
-  const awakeThreats = threats.filter((t) => isThreatAwake(t.id, currentHourIndex));
+  const awakeThreats = threats.filter((t) => t.aggression > 0);
   const hallwayVisibleThreats = awakeThreats.filter(
     (t) => t.id !== jumpscareAttacker
   );
@@ -2327,6 +2393,11 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
           <div className="font-display text-4xl font-bold tracking-wider text-slate-100 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
             {hourLabel}
           </div>
+          {night === 7 && (
+            <div className="font-mono-tabular text-base text-slate-200 mt-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+              Night 7
+            </div>
+          )}
         </div>
       )}
 

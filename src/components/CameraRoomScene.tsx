@@ -1056,7 +1056,7 @@ export const CameraRoomScene: React.FC<CameraRoomSceneProps> = ({
               <rect x="115" y="328" width="194" height="62" fill="#9a4f18" stroke="#361805" strokeWidth="3.5" />
               <line x1="115" y1="359" x2="309" y2="359" stroke="#361805" strokeWidth="2" />
               <text x="212" y="365" textAnchor="middle" fill="#fef3c7" fontSize="16" fontWeight="800">
-                MR. WYNCE&apos;S ISLAND
+                MR. WYNCE&apos;S SCHOOL
               </text>
             </g>
 
@@ -1730,8 +1730,8 @@ export const CameraRoomScene: React.FC<CameraRoomSceneProps> = ({
         style={{ background: lighting.floorBounce }}
       />
 
-      {/* Night 3 Exclusive: Funtime Ng sitting in front of the CAM 3 grey supply shelf */}
-      {cameraId === 'CAM_3' && night === 3 && showFuntimeNg && (
+      {/* Night 3 & Custom Night 7: Funtime Ng sitting in front of the CAM 3 grey supply shelf */}
+      {cameraId === 'CAM_3' && (night === 3 || night === 7) && showFuntimeNg && (
         <div
           className="absolute left-[22%] -translate-x-1/2 -bottom-[8%] h-[66%] aspect-square z-10 pointer-events-none select-none"
         >

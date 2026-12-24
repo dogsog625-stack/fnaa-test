@@ -8,6 +8,7 @@ import { soundEngine } from './audio/soundEngine';
 import { preloadAndPrimeTitleAudio } from './audio/titleAudio';
 import { CameraMonitor } from './components/CameraMonitor';
 import {
+  GameOverCutscene,
   GameOverScreen,
   GoldenWynceWarningScreen,
   JumpscareOverlay,
@@ -22,6 +23,7 @@ import { Night2CutsceneScreen } from './components/Night2CutsceneScreen';
 import { Night3CutsceneScreen } from './components/Night3CutsceneScreen';
 import { Night4CutsceneScreen } from './components/Night4CutsceneScreen';
 import { Night6NeutralEndingScreen } from './components/Night6NeutralEndingScreen';
+import { ItsMeOverlay } from './components/ItsMeOverlay';
 import { OfficeView } from './components/OfficeView';
 import { StartupWarningScreen } from './components/StartupWarningScreen';
 import { prewarmTitleHeadCrops, TitleScreen } from './components/TitleScreen';
@@ -49,32 +51,64 @@ import {
   TEMP_COOL_PER_SEC,
   TEMP_HEAT_PER_SEC,
 } from './data/cameras';
-import type {
-  AnimatronicId,
-  AnimatronicState,
-  CameraId,
-  GameState,
-  JumpscareId,
+import {
+  DEFAULT_CUSTOM_CLASSIC_LEVELS,
+  DEFAULT_CUSTOM_NIGHT6_LEVELS,
+  type AnimatronicId,
+  type AnimatronicState,
+  type CameraId,
+  type CustomClassicLevels,
+  type CustomNight6Levels,
+  type CustomNightMode,
+  type GameState,
+  type JumpscareId,
 } from './types/game';
 
-function formatHour(elapsedSeconds: number, night: number): string {
-  const totalDuration = getShiftDurationSeconds(night);
+function isNight6EngineActive(night: number, customMode: CustomNightMode): boolean {
+  return night === 6 || (night === 7 && customMode === 'night6');
+}
+
+function getShiftDurationForMode(night: number, customMode: CustomNightMode): number {
+  return getShiftDurationSeconds(isNight6EngineActive(night, customMode) ? 6 : 1);
+}
+
+function getFuntimeNgCooldownSeconds(ai: number): number {
+  const clamped = Math.max(1, Math.min(20, ai));
+  return Math.round(60 - ((clamped - 1) / 19) * 42);
+}
+
+function getFuntimeNgArmedSeconds(ai: number): number {
+  const clamped = Math.max(1, Math.min(20, ai));
+  return Math.round(22 - ((clamped - 1) / 19) * 12);
+}
+
+function formatHour(
+  elapsedSeconds: number,
+  night: number,
+  customMode: CustomNightMode = 'classic'
+): string {
+  const totalDuration = getShiftDurationForMode(night, customMode);
   const hourIndex = Math.min(5, Math.floor((elapsedSeconds / totalDuration) * 6));
   if (hourIndex === 0) return '12:00 AM';
   return `${hourIndex}:00 AM`;
 }
 
-function createInitialAnimatronics(night: number): AnimatronicState[] {
+function createInitialAnimatronics(
+  night: number,
+  customClassic?: CustomClassicLevels | null
+): AnimatronicState[] {
+  const isCustom = night === 7 && Boolean(customClassic);
   const cfg = NIGHT_CONFIGS[night - 1] ?? NIGHT_CONFIGS[0];
+  const doorWait = isCustom ? 4.5 : cfg.doorWaitSeconds;
   const baseRoster: AnimatronicState[] = [
     {
       id: 'mr_ng',
       name: 'Mr. Ng',
       role: 'West Corridor Stalker',
       location: 'CAM_1A',
-      baseLevel: cfg.levels.mr_ng,
+      baseLevel: customClassic ? customClassic.mr_ng : cfg.levels.mr_ng,
       doorSide: 'left',
-      doorPatience: cfg.doorWaitSeconds,
+      doorPatience: doorWait,
       spottedAtDoor: false,
     },
     {
@@ -82,9 +116,9 @@ function createInitialAnimatronics(night: number): AnimatronicState[] {
       name: 'Mr. Tai',
       role: 'East Corridor Stalker',
       location: 'CAM_1A',
-      baseLevel: cfg.levels.mr_tai,
+      baseLevel: customClassic ? customClassic.mr_tai : cfg.levels.mr_tai,
       doorSide: 'right',
-      doorPatience: cfg.doorWaitSeconds,
+      doorPatience: doorWait,
       spottedAtDoor: false,
     },
     {
@@ -92,22 +126,23 @@ function createInitialAnimatronics(night: number): AnimatronicState[] {
       name: 'Mr. Wynce',
       role: 'Stage Lead',
       location: 'CAM_1A',
-      baseLevel: cfg.levels.mr_wynce,
+      baseLevel: customClassic ? customClassic.mr_wynce : cfg.levels.mr_wynce,
       doorSide: 'right',
-      doorPatience: cfg.doorWaitSeconds,
+      doorPatience: doorWait,
       spottedAtDoor: false,
     },
   ];
 
-  if (night >= 2) {
+  const includeKeele = customClassic ? customClassic.keele > 0 : night >= 2;
+  if (includeKeele) {
     baseRoster.push({
       id: 'keele',
       name: 'Keele',
       role: 'Keele Room Heat Stalker',
       location: 'CAM_5',
-      baseLevel: cfg.levels.keele,
+      baseLevel: customClassic ? customClassic.keele : cfg.levels.keele,
       doorSide: 'right',
-      doorPatience: cfg.doorWaitSeconds,
+      doorPatience: doorWait,
       spottedAtDoor: false,
       heatStage: 0,
     });
@@ -204,6 +239,27 @@ function saveBeatenNights(nights: Set<number>): void {
   }
 }
 
+const CUSTOM_NIGHT_BEATEN_KEY = 'wynce_island_custom_night_beaten';
+
+function loadCustomNightBeaten(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(CUSTOM_NIGHT_BEATEN_KEY) === 'true';
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function saveCustomNightBeaten(beaten: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CUSTOM_NIGHT_BEATEN_KEY, beaten ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function getViewportScale(): number {
   if (typeof window === 'undefined') return 1;
   return Math.min(window.innerWidth / 1280, window.innerHeight / 720);
@@ -214,6 +270,16 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>('STARTUP_WARNING');
   const [savedNight, setSavedNight] = useState<number>(() => loadSavedNight());
   const [selectedNight, setSelectedNight] = useState<number>(() => loadSavedNight());
+  const [customNightBeaten, setCustomNightBeaten] = useState<boolean>(() =>
+    loadCustomNightBeaten()
+  );
+  const [customNightMode, setCustomNightMode] = useState<CustomNightMode>('classic');
+  const [customClassicLevels, setCustomClassicLevels] = useState<CustomClassicLevels>(
+    () => ({ ...DEFAULT_CUSTOM_CLASSIC_LEVELS })
+  );
+  const [customNight6Levels, setCustomNight6Levels] = useState<CustomNight6Levels>(
+    () => ({ ...DEFAULT_CUSTOM_NIGHT6_LEVELS })
+  );
   const [beatenNights, setBeatenNights] = useState<Set<number>>(() => loadBeatenNights());
   const [newGameFadeActive, setNewGameFadeActive] = useState<boolean>(false);
   const [newGameFadeOpaque, setNewGameFadeOpaque] = useState<boolean>(false);
@@ -304,12 +370,25 @@ export default function App() {
       isDark?: boolean;
     }>;
   } | null>(null);
+  const [itsMeActive, setItsMeActive] = useState<boolean>(false);
+  const itsMeActiveRef = useRef<boolean>(false);
+  const itsMeTimerRef = useRef<number | null>(null);
+  const [memoItsMeKeele, setMemoItsMeKeele] = useState<boolean>(false);
+  const [forFunPhase, setForFunPhase] = useState<0 | 1 | 2>(0);
+  const forFunActiveRef = useRef<boolean>(false);
+  const forFunPhaseTimerRef = useRef<number | null>(null);
+  const forFunEndTimerRef = useRef<number | null>(null);
+  const forFunKeyBufferRef = useRef<string>('');
+  const night6CheatBufferRef = useRef<string>('');
   const playedNightsRef = useRef<Set<number>>(loadPlayedNights());
 
   // Refs for clean real-time simulation loop
   const stateRef = useRef({
     gameState,
     selectedNight,
+    customNightMode,
+    customClassicLevels,
+    customNight6Levels,
     leftDoorClosed,
     rightDoorClosed,
     leftLightOn,
@@ -334,6 +413,9 @@ export default function App() {
   stateRef.current = {
     gameState,
     selectedNight,
+    customNightMode,
+    customClassicLevels,
+    customNight6Levels,
     leftDoorClosed,
     rightDoorClosed,
     leftLightOn,
@@ -407,8 +489,8 @@ export default function App() {
   }, [leftDoorClosed, rightDoorClosed, leftLightOn, rightLightOn, fanOn, cameraOpen]);
 
   const hourLabel = useMemo(
-    () => formatHour(elapsedSeconds, selectedNight),
-    [elapsedSeconds, selectedNight]
+    () => formatHour(elapsedSeconds, selectedNight, customNightMode),
+    [customNightMode, elapsedSeconds, selectedNight]
   );
 
   const leftDoorAnimatronic = useMemo(() => {
@@ -443,6 +525,73 @@ export default function App() {
     soundEngine.stopGlitchSfx();
     setNight1FuntimeArmedActive(false);
     setNight1FuntimeGlitch(null);
+  }, []);
+
+  const stopItsMe = useCallback(() => {
+    if (itsMeTimerRef.current !== null) {
+      window.clearTimeout(itsMeTimerRef.current);
+      itsMeTimerRef.current = null;
+    }
+    itsMeActiveRef.current = false;
+    soundEngine.stopItsMeSound();
+    setItsMeActive(false);
+  }, []);
+
+  const triggerItsMe = useCallback(() => {
+    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (itsMeActiveRef.current) return;
+    itsMeActiveRef.current = true;
+    setItsMeActive(true);
+    soundEngine.playItsMeSound();
+    itsMeTimerRef.current = window.setTimeout(() => {
+      itsMeTimerRef.current = null;
+      itsMeActiveRef.current = false;
+      soundEngine.stopItsMeSound();
+      setItsMeActive(false);
+    }, 3000);
+  }, []);
+
+  const rollItsMeChance = useCallback(() => {
+    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (itsMeActiveRef.current) return;
+    if (Math.random() < 1 / 80) {
+      triggerItsMe();
+    }
+  }, [triggerItsMe]);
+
+  const stopForFunCutscene = useCallback(() => {
+    if (forFunPhaseTimerRef.current !== null) {
+      window.clearTimeout(forFunPhaseTimerRef.current);
+      forFunPhaseTimerRef.current = null;
+    }
+    if (forFunEndTimerRef.current !== null) {
+      window.clearTimeout(forFunEndTimerRef.current);
+      forFunEndTimerRef.current = null;
+    }
+    forFunActiveRef.current = false;
+    soundEngine.stopForFunCutsceneAudio();
+    setForFunPhase(0);
+  }, []);
+
+  const triggerForFunCutscene = useCallback(() => {
+    if (forFunActiveRef.current) return;
+    forFunActiveRef.current = true;
+    setForFunPhase(1);
+    soundEngine.playForFunCutsceneAudio();
+    forFunPhaseTimerRef.current = window.setTimeout(() => {
+      forFunPhaseTimerRef.current = null;
+      setForFunPhase(2);
+    }, 3000);
+    forFunEndTimerRef.current = window.setTimeout(() => {
+      forFunEndTimerRef.current = null;
+      if (forFunPhaseTimerRef.current !== null) {
+        window.clearTimeout(forFunPhaseTimerRef.current);
+        forFunPhaseTimerRef.current = null;
+      }
+      forFunActiveRef.current = false;
+      soundEngine.stopForFunCutsceneAudio();
+      setForFunPhase(0);
+    }, 7000);
   }, []);
 
   const triggerNight1FuntimeArmed = useCallback(() => {
@@ -507,11 +656,15 @@ export default function App() {
   const triggerJumpscare = useCallback((who: JumpscareId, _reasonText: string) => {
     const fromPowerOut = stateRef.current.gameState === 'POWER_OUT';
     stopNight1FuntimeArmed(true);
+    stopItsMe();
     soundEngine.stopAmbience();
     soundEngine.stopCheongStatic();
     soundEngine.stopRandomAmbience();
     night6Audio.stopArchiveDrone();
-    soundEngine.playJumpscare(who, stateRef.current.selectedNight === 6);
+    soundEngine.playJumpscare(
+      who,
+      isNight6EngineActive(stateRef.current.selectedNight, stateRef.current.customNightMode)
+    );
     resetCctvStatic();
     goldenWynceTimerRef.current = 0;
     cheongRemainingRef.current = 0;
@@ -543,9 +696,111 @@ export default function App() {
     setPowerOutJumpscare(fromPowerOut);
     setAttacker(who);
     setGameState('JUMPSCARE');
-  }, [resetCctvStatic, stopNight1FuntimeArmed]);
+  }, [resetCctvStatic, stopItsMe, stopNight1FuntimeArmed]);
+
+  const startCustomNight = useCallback(
+    (mode: CustomNightMode, levels: CustomClassicLevels | CustomNight6Levels) => {
+      if (mode === 'night6') {
+        void preloadNight6Sprites();
+      } else {
+        void preloadNights1To5Sprites();
+      }
+
+      const classicSnapshot: CustomClassicLevels =
+        mode === 'classic'
+          ? { ...(levels as CustomClassicLevels) }
+          : { ...stateRef.current.customClassicLevels };
+      const night6Snapshot: CustomNight6Levels =
+        mode === 'night6'
+          ? { ...(levels as CustomNight6Levels) }
+          : { ...stateRef.current.customNight6Levels };
+
+      setCustomNightMode(mode);
+      setCustomClassicLevels(classicSnapshot);
+      setCustomNight6Levels(night6Snapshot);
+      stateRef.current.customNightMode = mode;
+      stateRef.current.customClassicLevels = classicSnapshot;
+      stateRef.current.customNight6Levels = night6Snapshot;
+
+      setIsRepeatNightPlay(false);
+      setNightCallPlaying(false);
+      setNightCallMuted(false);
+
+      stopNight1FuntimeArmed(true);
+      stopItsMe();
+      soundEngine.stopAmbience();
+      soundEngine.stopCheongStatic();
+      soundEngine.stopRandomAmbience();
+      night6Audio.stopArchiveDrone();
+
+      setSelectedNight(7);
+      stateRef.current.selectedNight = 7;
+      setPan(0);
+      setLeftDoorClosed(false);
+      setRightDoorClosed(false);
+      setLeftLightOn(false);
+      setRightLightOn(false);
+      setFanOn(true);
+      setCameraOpen(false);
+      setActiveCamera('CAM_1A');
+      setElapsedSeconds(0);
+      setBattery(100);
+      setTemperature(ROOM_TEMP_MIN);
+      setDemerits(0);
+      setGoldenWynceActive(false);
+      setGoldenWynceSlip(null);
+      setPowerOutJumpscare(false);
+      setCheongCamera(null);
+      setCam9UnlockedThisFlip(false);
+      setWhiteTaiActive(false);
+      setDoorsJammed(false);
+      setFuntimeNgAtCam3(mode === 'classic' ? classicSnapshot.funtime_ng > 0 : true);
+      setAnimatronics(
+        createInitialAnimatronics(7, mode === 'classic' ? classicSnapshot : null)
+      );
+      resetCctvStatic();
+      moveCooldownRef.current = 0;
+      keeleAttackTimerRef.current = 0;
+      goldenWynceTimerRef.current = 0;
+      cheongRemainingRef.current = 0;
+      cheongStareRef.current = 0;
+      cheongSpawnCooldownRef.current = 0;
+      whiteTaiStareRef.current = 0;
+      whiteTaiRemainingRef.current = 0;
+      doorsJammedRef.current = 0;
+      funtimeAttackRef.current = {
+        phase: 'COOLDOWN',
+        timer:
+          mode === 'classic' && classicSnapshot.funtime_ng > 0
+            ? getFuntimeNgCooldownSeconds(classicSnapshot.funtime_ng)
+            : 35,
+        attackSide: null,
+        doorClosedInTime: false,
+        attackAudioEnded: false,
+      };
+      stateRef.current.cheongCamera = null;
+      stateRef.current.cam9UnlockedThisFlip = false;
+      stateRef.current.whiteTaiActive = false;
+      stateRef.current.doorsJammed = false;
+
+      setGameState('NIGHT_INTRO');
+      soundEngine.playNightIntro();
+    },
+    [resetCctvStatic, stopItsMe, stopNight1FuntimeArmed]
+  );
 
   const startNight = useCallback((nightToStart: number) => {
+    if (nightToStart === 7) {
+      const mode = stateRef.current.customNightMode;
+      startCustomNight(
+        mode,
+        mode === 'classic'
+          ? stateRef.current.customClassicLevels
+          : stateRef.current.customNight6Levels
+      );
+      return;
+    }
+
     const clampedNight = Math.max(1, Math.min(6, nightToStart));
     if (clampedNight === 6) {
       void preloadNight6Sprites();
@@ -562,6 +817,7 @@ export default function App() {
     setNightCallMuted(false);
 
     stopNight1FuntimeArmed(true);
+    stopItsMe();
     soundEngine.stopAmbience();
     soundEngine.stopCheongStatic();
     soundEngine.stopRandomAmbience();
@@ -613,10 +869,11 @@ export default function App() {
 
     setGameState('NIGHT_INTRO');
     soundEngine.playNightIntro();
-  }, [resetCctvStatic, stopNight1FuntimeArmed]);
+  }, [resetCctvStatic, startCustomNight, stopItsMe, stopNight1FuntimeArmed]);
 
   const exitToMenu = useCallback(() => {
     stopNight1FuntimeArmed(true);
+    stopItsMe();
     soundEngine.stopAmbience();
     soundEngine.stopCheongStatic();
     soundEngine.stopRandomAmbience();
@@ -658,6 +915,7 @@ export default function App() {
 
   const completeNight = useCallback((completedNight: number) => {
     stopNight1FuntimeArmed(true);
+    stopItsMe();
     soundEngine.stopAmbience();
     soundEngine.stopCheongStatic();
     soundEngine.stopRandomAmbience();
@@ -691,22 +949,29 @@ export default function App() {
     setGoldenWynceSlip(null);
     setNightCallPlaying(false);
     setNightCallMuted(false);
-    setElapsedSeconds(getShiftDurationSeconds(completedNight));
+    setElapsedSeconds(
+      getShiftDurationForMode(completedNight, stateRef.current.customNightMode)
+    );
     setCameraOpen(false);
     setLeftLightOn(false);
     setRightLightOn(false);
-    setBeatenNights((prev) => {
-      if (prev.has(completedNight)) return prev;
-      const next = new Set(prev);
-      next.add(completedNight);
-      saveBeatenNights(next);
-      return next;
-    });
-    const nextNight = completedNight >= 5 ? completedNight : completedNight + 1;
-    setSavedNight(nextNight);
-    saveNightProgress(nextNight);
+    if (completedNight === 7) {
+      setCustomNightBeaten(true);
+      saveCustomNightBeaten(true);
+    } else {
+      setBeatenNights((prev) => {
+        if (prev.has(completedNight)) return prev;
+        const next = new Set(prev);
+        next.add(completedNight);
+        saveBeatenNights(next);
+        return next;
+      });
+      const nextNight = completedNight >= 5 ? completedNight : completedNight + 1;
+      setSavedNight(nextNight);
+      saveNightProgress(nextNight);
+    }
     setGameState('NIGHT_COMPLETE');
-  }, [resetCctvStatic, stopNight1FuntimeArmed]);
+  }, [resetCctvStatic, stopItsMe, stopNight1FuntimeArmed]);
 
   const handleMuteCall = useCallback(() => {
     if (stateRef.current.gameState !== 'PLAYING') return;
@@ -717,6 +982,7 @@ export default function App() {
   const triggerPowerOut = useCallback(() => {
     if (stateRef.current.gameState !== 'PLAYING') return;
     stopNight1FuntimeArmed(true);
+    stopItsMe();
     soundEngine.stopAmbience();
     soundEngine.stopCheongStatic();
     soundEngine.stopRandomAmbience();
@@ -756,7 +1022,12 @@ export default function App() {
 
   const launchFuntimeNgAttack = useCallback(() => {
     const snap = stateRef.current;
-    if (snap.gameState !== 'PLAYING' || snap.selectedNight !== 3) return;
+    const funtimeEnabled =
+      snap.selectedNight === 3 ||
+      (snap.selectedNight === 7 &&
+        snap.customNightMode === 'classic' &&
+        snap.customClassicLevels.funtime_ng > 0);
+    if (snap.gameState !== 'PLAYING' || !funtimeEnabled) return;
     if (funtimeAttackRef.current.phase === 'ATTACKING') return;
 
     const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
@@ -798,8 +1069,13 @@ export default function App() {
     }
     const next = !stateRef.current.leftDoorClosed;
     const ft = funtimeAttackRef.current;
+    const funtimeActiveLeft =
+      stateRef.current.selectedNight === 3 ||
+      (stateRef.current.selectedNight === 7 &&
+        stateRef.current.customNightMode === 'classic' &&
+        stateRef.current.customClassicLevels.funtime_ng > 0);
     if (
-      stateRef.current.selectedNight === 3 &&
+      funtimeActiveLeft &&
       ft.phase === 'ATTACKING' &&
       ft.attackSide === 'left' &&
       !ft.attackAudioEnded
@@ -828,8 +1104,13 @@ export default function App() {
     }
     const next = !stateRef.current.rightDoorClosed;
     const ft = funtimeAttackRef.current;
+    const funtimeActiveRight =
+      stateRef.current.selectedNight === 3 ||
+      (stateRef.current.selectedNight === 7 &&
+        stateRef.current.customNightMode === 'classic' &&
+        stateRef.current.customClassicLevels.funtime_ng > 0);
     if (
-      stateRef.current.selectedNight === 3 &&
+      funtimeActiveRight &&
       ft.phase === 'ATTACKING' &&
       ft.attackSide === 'right' &&
       !ft.attackAudioEnded
@@ -936,6 +1217,7 @@ export default function App() {
     }
     setCameraOpen(next);
     if (next) {
+      rollItsMeChance();
       if (
         stateRef.current.selectedNight === 1 &&
         !stateRef.current.isRepeatNightPlay &&
@@ -944,16 +1226,21 @@ export default function App() {
       ) {
         night1FuntimeOpenedAfter3AmRef.current = true;
       }
-      if (
-        stateRef.current.selectedNight === 3 &&
-        funtimeAttackRef.current.phase === 'ARMED'
-      ) {
+      const funtimeEnabled =
+        stateRef.current.selectedNight === 3 ||
+        (stateRef.current.selectedNight === 7 &&
+          stateRef.current.customNightMode === 'classic' &&
+          stateRef.current.customClassicLevels.funtime_ng > 0);
+      if (funtimeEnabled && funtimeAttackRef.current.phase === 'ARMED') {
         launchFuntimeNgAttack();
       }
       setLeftLightOn(false);
       setRightLightOn(false);
       soundEngine.stopLightBuzz();
     } else {
+      if (stateRef.current.selectedNight >= 1 && stateRef.current.selectedNight <= 5) {
+        setMemoItsMeKeele(Math.random() < 1 / 15);
+      }
       if (
         stateRef.current.selectedNight === 1 &&
         !stateRef.current.isRepeatNightPlay &&
@@ -970,12 +1257,23 @@ export default function App() {
       ) {
         triggerNight1FuntimeArmed();
       }
-      if (
-        stateRef.current.selectedNight === 5 &&
-        !stateRef.current.goldenWynceActive
-      ) {
-        // 60% chance when pulling monitor DOWN on Night 5
-        if (Math.random() < 0.6) {
+      const goldenAi =
+        stateRef.current.selectedNight === 7 &&
+        stateRef.current.customNightMode === 'classic'
+          ? stateRef.current.customClassicLevels.golden_wynce
+          : stateRef.current.selectedNight === 5
+          ? 20
+          : 0;
+      if (goldenAi > 0 && !stateRef.current.goldenWynceActive) {
+        const spawnChance =
+          stateRef.current.selectedNight === 7
+            ? 0.08 + 0.77 * (goldenAi / 20)
+            : 0.6;
+        const countdownSeconds =
+          stateRef.current.selectedNight === 7
+            ? 4.8 - (goldenAi / 20) * 2.0
+            : 3.5;
+        if (Math.random() < spawnChance) {
           // Full office range: from left door (7%) to right door (93%), and up to upper top middle (5%)
           const slipX = 7 + Math.random() * 86;
           let minY = 5;
@@ -994,14 +1292,14 @@ export default function App() {
             maxY = 74;
           }
           const slipY = minY + Math.random() * (maxY - minY);
-          goldenWynceTimerRef.current = 3.5;
+          goldenWynceTimerRef.current = countdownSeconds;
           setGoldenWynceActive(true);
           setGoldenWynceSlip({ x: slipX, y: slipY });
           soundEngine.playXorSound();
         }
       }
     }
-  }, [launchFuntimeNgAttack, triggerNight1FuntimeArmed]);
+  }, [launchFuntimeNgAttack, rollItsMeChance, triggerNight1FuntimeArmed]);
 
   const handleCollectGoldenWynceSlip = useCallback(() => {
     if (
@@ -1031,7 +1329,9 @@ export default function App() {
     return soundEngine.subscribeNightIntroEnd(() => {
       if (stateRef.current.gameState !== 'NIGHT_INTRO') return;
       setGameState('PLAYING');
-      if (stateRef.current.selectedNight === 6) {
+      if (
+        isNight6EngineActive(stateRef.current.selectedNight, stateRef.current.customNightMode)
+      ) {
         return;
       }
       soundEngine.startAmbience(true);
@@ -1084,7 +1384,7 @@ export default function App() {
     const intervalId = window.setInterval(() => {
       const snap = stateRef.current;
       if (snap.gameState !== 'PLAYING') return;
-      if (snap.selectedNight < 1 || snap.selectedNight > 6) return;
+      if (snap.selectedNight < 1 || snap.selectedNight > 7) return;
       if (soundEngine.isRandomAmbientPlaying()) return;
 
       const chance =
@@ -1101,20 +1401,118 @@ export default function App() {
     };
   }, [gameState]);
 
+  // Rare 1/80 IT'S ME hallucination roll every 30s during active nights (Nights 1-6)
+  useEffect(() => {
+    if (gameState !== 'PLAYING') {
+      stopItsMe();
+      setMemoItsMeKeele(false);
+      return;
+    }
+
+    soundEngine.preloadItsMeSound();
+    const intervalId = window.setInterval(() => {
+      rollItsMeChance();
+    }, 30000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [gameState, rollItsMeChance, stopItsMe]);
+
+  // Global secret word listener: typing "axcel" triggers the 7-second cutscene
+  useEffect(() => {
+    const TARGET_WORD = 'axcel';
+    soundEngine.preloadForFunCutsceneAudio();
+    soundEngine.preloadGameOverBreathing();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key.length !== 1 || !/^[a-z]$/i.test(e.key)) return;
+
+      const nextBuffer = (forFunKeyBufferRef.current + e.key.toLowerCase()).slice(
+        -TARGET_WORD.length
+      );
+      forFunKeyBufferRef.current = nextBuffer;
+
+      if (nextBuffer === TARGET_WORD && !forFunActiveRef.current) {
+        forFunKeyBufferRef.current = '';
+        triggerForFunCutscene();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      stopForFunCutscene();
+    };
+  }, [stopForFunCutscene, triggerForFunCutscene]);
+
+  // Main menu secret code listener: typing "ezripisthebest" (case-sensitive) starts Night 6 immediately
+  useEffect(() => {
+    const TARGET_CODE = 'ezripisthebest';
+    night6CheatBufferRef.current = '';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (stateRef.current.gameState !== 'TITLE_MENU') {
+        night6CheatBufferRef.current = '';
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key.length !== 1) return;
+
+      const nextBuffer = (night6CheatBufferRef.current + e.key).slice(-TARGET_CODE.length);
+      night6CheatBufferRef.current = nextBuffer;
+
+      if (nextBuffer === TARGET_CODE) {
+        night6CheatBufferRef.current = '';
+        startNight(6);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [startNight]);
+
   // Cleanup audio & timers on unmount
   useEffect(() => {
     return () => {
       stopNight1FuntimeArmed(true);
+      stopItsMe();
+      stopForFunCutscene();
       soundEngine.stopAmbience();
       soundEngine.stopRandomAmbience();
     };
-  }, [stopNight1FuntimeArmed]);
+  }, [stopForFunCutscene, stopItsMe, stopNight1FuntimeArmed]);
 
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (stateRef.current.gameState !== 'PLAYING') return;
-      if (stateRef.current.selectedNight === 6) return;
+      if (
+        isNight6EngineActive(stateRef.current.selectedNight, stateRef.current.customNightMode)
+      ) {
+        return;
+      }
       const key = e.key.toLowerCase();
 
       if (key === ' ') {
@@ -1158,18 +1556,25 @@ export default function App() {
     const intervalId = window.setInterval(() => {
       const dt = 0.1;
       const snap = stateRef.current;
+      const customClassic =
+        snap.selectedNight === 7 && snap.customNightMode === 'classic'
+          ? snap.customClassicLevels
+          : null;
+      const isNight6Loop = isNight6EngineActive(snap.selectedNight, snap.customNightMode);
       const cfg = NIGHT_CONFIGS[snap.selectedNight - 1] ?? NIGHT_CONFIGS[0];
+      const moveIntervalSeconds = customClassic ? 4.0 : cfg.moveIntervalSeconds;
+      const doorWaitSeconds = customClassic ? 4.5 : cfg.doorWaitSeconds;
 
       // 1. Advance Shift Clock
       const nextElapsed = snap.elapsedSeconds + dt;
-      if (nextElapsed >= getShiftDurationSeconds(snap.selectedNight)) {
+      if (nextElapsed >= getShiftDurationForMode(snap.selectedNight, snap.customNightMode)) {
         completeNight(snap.selectedNight);
         return;
       }
       setElapsedSeconds(nextElapsed);
 
-      // Night 6: HELL runs its own 3D Three.js threat & vent simulation loop
-      if (snap.selectedNight === 6) {
+      // Night 6 (and Night 7 Night-6 mode) runs its own simulation loop
+      if (isNight6Loop) {
         return;
       }
 
@@ -1194,13 +1599,17 @@ export default function App() {
       const nextBattery = Math.max(0, snap.battery - drainPerSec * dt);
       setBattery(nextBattery);
 
-      // 3b. Update Night 2+ Room Temperature (rises when fan is OFF, cools to 60°C when fan is ON)
-      const heatCfg = getKeeleHeatConfig(snap.selectedNight);
+      // 3b. Update Night 2+ / Custom Keele Room Temperature (rises when fan is OFF, cools to 60°C when fan is ON)
+      const keeleEnabled = customClassic ? customClassic.keele > 0 : snap.selectedNight >= 2;
+      const heatCfg = getKeeleHeatConfig(customClassic ? 5 : snap.selectedNight);
+      const heatRate = customClassic
+        ? TEMP_HEAT_PER_SEC * (0.45 + 0.9 * (customClassic.keele / 20))
+        : TEMP_HEAT_PER_SEC;
       let nextTemp = snap.temperature;
-      if (snap.selectedNight >= 2) {
+      if (keeleEnabled) {
         nextTemp = snap.fanOn
           ? Math.max(ROOM_TEMP_MIN, snap.temperature - TEMP_COOL_PER_SEC * dt)
-          : Math.min(heatCfg.maxTemp, snap.temperature + TEMP_HEAT_PER_SEC * dt);
+          : Math.min(heatCfg.maxTemp, snap.temperature + heatRate * dt);
         setTemperature(nextTemp);
       }
 
@@ -1209,14 +1618,23 @@ export default function App() {
         return;
       }
 
-      // 3f. Night 3 Exclusive: Funtime Ng (35s hidden cooldown -> 18s camera-check window -> 50/50 left/right door attack)
-      if (snap.selectedNight === 3) {
+      // 3f. Night 3 / Custom Funtime Ng
+      const funtimeEnabled = customClassic
+        ? customClassic.funtime_ng > 0
+        : snap.selectedNight === 3;
+      const funtimeCooldownSeconds = customClassic
+        ? getFuntimeNgCooldownSeconds(customClassic.funtime_ng)
+        : 35;
+      const funtimeArmedSeconds = customClassic
+        ? getFuntimeNgArmedSeconds(customClassic.funtime_ng)
+        : 18;
+      if (funtimeEnabled) {
         const ft = funtimeAttackRef.current;
         if (ft.phase === 'COOLDOWN') {
           ft.timer -= dt;
           if (ft.timer <= 0.001) {
             ft.phase = 'ARMED';
-            ft.timer = 18;
+            ft.timer = funtimeArmedSeconds;
           }
         } else if (ft.phase === 'ARMED') {
           ft.timer -= dt;
@@ -1261,7 +1679,7 @@ export default function App() {
             snap.battery = drainedBattery;
             funtimeAttackRef.current = {
               phase: 'COOLDOWN',
-              timer: 35,
+              timer: funtimeCooldownSeconds,
               attackSide: null,
               doorClosedInTime: false,
               attackAudioEnded: false,
@@ -1276,8 +1694,11 @@ export default function App() {
         }
       }
 
-      // 3c. Golden Wynce 3.5s countdown (Night 5 only, keeps ticking even if cameras flip back up)
-      if (snap.selectedNight === 5 && snap.goldenWynceActive) {
+      // 3c. Golden Wynce countdown (Night 5 / Custom Golden Wynce)
+      const goldenEnabled = customClassic
+        ? customClassic.golden_wynce > 0
+        : snap.selectedNight === 5;
+      if (goldenEnabled && snap.goldenWynceActive) {
         goldenWynceTimerRef.current -= dt;
         if (goldenWynceTimerRef.current <= 0) {
           goldenWynceTimerRef.current = 0;
@@ -1297,7 +1718,7 @@ export default function App() {
         }
       }
 
-      // 3d. Cheong (Night 4 & 5 exclusive): auto-summon + stare dismissal + 5s door/light jam on failure
+      // 3d. Cheong (Night 4 & 5 / Custom Cheong): auto-summon + stare dismissal + 5s door/light jam on failure
       if (doorsJammedRef.current > 0) {
         doorsJammedRef.current -= dt;
         if (doorsJammedRef.current <= 0.001) {
@@ -1307,22 +1728,37 @@ export default function App() {
         }
       }
 
-      if (snap.selectedNight === 4 || snap.selectedNight === 5) {
-        const spawnInterval = snap.selectedNight === 5 ? 20 : 30;
+      const cheongEnabled = customClassic
+        ? customClassic.cheong > 0
+        : snap.selectedNight === 4 || snap.selectedNight === 5;
+      if (cheongEnabled) {
+        const spawnInterval = customClassic
+          ? 42 - ((Math.max(1, Math.min(20, customClassic.cheong)) - 1) / 19) * 30
+          : snap.selectedNight === 5
+          ? 20
+          : 30;
+        const spawnChance = customClassic
+          ? 0.25 + 0.7 * (Math.max(1, Math.min(20, customClassic.cheong)) / 20)
+          : 0.8;
         cheongSpawnCooldownRef.current += dt;
         if (cheongSpawnCooldownRef.current >= spawnInterval - 0.001) {
           cheongSpawnCooldownRef.current = 0;
-          if (!snap.cheongCamera && Math.random() < 0.8) {
+          if (!snap.cheongCamera && Math.random() < spawnChance) {
             const eligible = CAMERAS.filter(
               (c) => (c.minNight ?? 1) <= snap.selectedNight && c.id !== 'CAM_9'
             );
             if (eligible.length > 0) {
               const picked = eligible[Math.floor(Math.random() * eligible.length)];
               const cheongHourIdx = Math.floor(
-                (nextElapsed / getShiftDurationSeconds(snap.selectedNight)) * 6
+                (nextElapsed / getShiftDurationForMode(snap.selectedNight, snap.customNightMode)) * 6
               );
-              const findDuration =
-                snap.selectedNight === 5 && cheongHourIdx >= 3 ? 12.0 : 10.0;
+              const findDuration = customClassic
+                ? customClassic.cheong > 10
+                  ? 10.0
+                  : 12.0
+                : snap.selectedNight === 5 && cheongHourIdx >= 3
+                ? 12.0
+                : 10.0;
               cheongRemainingRef.current = findDuration;
               cheongStareRef.current = 0;
               snap.cheongCamera = picked.id;
@@ -1428,14 +1864,14 @@ export default function App() {
           ? 1
           : 0;
 
-      if (snap.selectedNight >= 2 && targetKeeleStage === 4) {
+      if (keeleEnabled && targetKeeleStage === 4) {
         keeleAttackTimerRef.current += dt;
       } else {
         keeleAttackTimerRef.current = 0;
       }
 
       moveCooldownRef.current += dt;
-      const shouldRollMove = moveCooldownRef.current >= cfg.moveIntervalSeconds;
+      const shouldRollMove = moveCooldownRef.current >= moveIntervalSeconds;
       if (shouldRollMove) {
         moveCooldownRef.current = 0;
       }
@@ -1455,7 +1891,7 @@ export default function App() {
         // Keele strictly stays in CAM_5 and moves ONLY by room heat (4 moves -> 5th move jumpscare)
         if (anim.id === 'keele') {
           if (
-            snap.selectedNight >= 2 &&
+            keeleEnabled &&
             targetKeeleStage === 4 &&
             keeleAttackTimerRef.current >= KEELE_MAX_HEAT_GRACE_SECONDS
           ) {
@@ -1495,7 +1931,7 @@ export default function App() {
               return {
                 ...anim,
                 location: retreatLoc,
-                doorPatience: cfg.doorWaitSeconds,
+                doorPatience: doorWaitSeconds,
                 spottedAtDoor: false,
               };
             } else {
@@ -1509,9 +1945,14 @@ export default function App() {
           return { ...anim, doorPatience: nextPatience };
         }
 
-        // Not at door: roll movement opportunity
+        // Not at door: roll movement opportunity (AI 0 stays dormant in Custom Night)
         if (shouldRollMove) {
-          const effectiveLevel = Math.min(20, anim.baseLevel + hourBonus);
+          const effectiveLevel = customClassic
+            ? anim.baseLevel
+            : Math.min(20, anim.baseLevel + hourBonus);
+          if (effectiveLevel <= 0) {
+            return anim;
+          }
           const roll = Math.random() * 20;
           if (roll < effectiveLevel) {
             const path = ANIMATRONIC_PATHS[anim.id];
@@ -1532,7 +1973,7 @@ export default function App() {
                 return {
                   ...anim,
                   location: nextLoc,
-                  doorPatience: cfg.doorWaitSeconds,
+                  doorPatience: doorWaitSeconds,
                   spottedAtDoor: false,
                 };
               }
@@ -1679,6 +2120,8 @@ export default function App() {
       <TitleScreen
         currentNight={savedNight}
         earnedStars={earnedStars}
+        customNightBeaten={customNightBeaten}
+        extrasUnlocked={beatenNights.has(6)}
         onStartGame={() => {
           if (savedNight === 1) {
             triggerNight1Newspaper();
@@ -1687,6 +2130,10 @@ export default function App() {
           }
         }}
         onNewGame={triggerNight1Newspaper}
+        onStartCustomNight={startCustomNight}
+        initialClassicLevels={customClassicLevels}
+        initialNight6Levels={customNight6Levels}
+        audioPaused={forFunPhase > 0}
       />
     );
   } else if (gameState === 'NIGHT_1_NEWSPAPER') {
@@ -1712,6 +2159,10 @@ export default function App() {
     stageContent = <Night6CutsceneScreen onComplete={handleProceedToNight6} />;
   } else if (gameState === 'NIGHT_INTRO') {
     stageContent = <NightIntroScreen night={selectedNight} />;
+  } else if (gameState === 'GAME_OVER_CUTSCENE') {
+    stageContent = (
+      <GameOverCutscene onComplete={() => setGameState('GAME_OVER')} />
+    );
   } else if (gameState === 'GAME_OVER') {
     stageContent = (
       <GameOverScreen
@@ -1749,14 +2200,26 @@ export default function App() {
   } else if (gameState === 'NIGHT_6_ENDING') {
     stageContent = <Night6NeutralEndingScreen onComplete={exitToMenu} />;
   } else {
+    const isNight6View = isNight6EngineActive(selectedNight, customNightMode);
+    const isCustomClassic = selectedNight === 7 && customNightMode === 'classic';
+    const showFuntimeNgOnCam =
+      (selectedNight === 3 ||
+        (isCustomClassic && customClassicLevels.funtime_ng > 0)) &&
+      funtimeNgAtCam3;
+    const showTemperatureHud = isCustomClassic
+      ? customClassicLevels.keele > 0
+      : selectedNight >= 2;
+    const showDemeritsHud = isCustomClassic
+      ? customClassicLevels.golden_wynce > 0
+      : selectedNight === 5;
     const hideOfficeUnderlay =
-      (selectedNight !== 6 && cameraOpen && gameState === 'PLAYING') ||
+      (!isNight6View && cameraOpen && gameState === 'PLAYING') ||
       (gameState === 'JUMPSCARE' && attacker === 'white_tai');
 
     stageContent = (
       <main
         className={`relative w-full h-full bg-black overflow-hidden${
-          selectedNight !== 6 ? ' brightness-[0.9]' : ''
+          !isNight6View ? ' brightness-[0.9]' : ''
         }`}
         style={
           night1FuntimeGlitch
@@ -1767,7 +2230,7 @@ export default function App() {
             : undefined
         }
       >
-        {/* Night 6: HELL vs Nights 1-5 2.5D Office (hidden while camera feed or fullscreen White Tai jumpscare covers it) */}
+        {/* Night 6 / Custom Night-6 vs Nights 1-5 / Custom Classic 2.5D Office */}
         <div
           className={hideOfficeUnderlay ? 'hidden' : 'relative w-full h-full overflow-hidden bg-black'}
           style={
@@ -1784,12 +2247,15 @@ export default function App() {
               : undefined
           }
         >
-          {selectedNight === 6 ? (
+          {isNight6View ? (
             <Night6HellView
+              night={selectedNight}
+              customAiLevels={selectedNight === 7 ? customNight6Levels : null}
               hourLabel={hourLabel}
               isPlaying={gameState === 'PLAYING'}
               jumpscareAttacker={gameState === 'JUMPSCARE' ? attacker : null}
               onJumpscare={triggerJumpscare}
+              onCameraOpen={rollItsMeChance}
             />
           ) : (
             <OfficeView
@@ -1817,6 +2283,7 @@ export default function App() {
               goldenWynceSlip={goldenWynceSlip}
               whiteTaiActive={whiteTaiActive}
               funtimeNgArmedActive={night1FuntimeArmedActive}
+              memoItsMeKeele={memoItsMeKeele}
               onCollectGoldenWynceSlip={handleCollectGoldenWynceSlip}
               cameraCount={selectedNight >= 2 ? 8 : 7}
               curveStrength={DEFAULT_CURVE_STRENGTH}
@@ -1826,8 +2293,8 @@ export default function App() {
           )}
         </div>
 
-        {/* Functional Surveillance Overlay (Nights 1-5) */}
-        {selectedNight !== 6 && cameraOpen && gameState === 'PLAYING' && (
+        {/* Functional Surveillance Overlay (Nights 1-5 & Custom Night Classic) */}
+        {!isNight6View && cameraOpen && gameState === 'PLAYING' && (
           <div className="absolute -inset-[2px] z-20 overflow-hidden bg-black">
             <CameraMonitor
               night={selectedNight}
@@ -1835,7 +2302,7 @@ export default function App() {
               onSelectCamera={handleSelectCamera}
               animatronics={animatronics}
               cheongCamera={cheongCamera}
-              showFuntimeNg={funtimeNgAtCam3}
+              showFuntimeNg={showFuntimeNgOnCam}
               showCam9={cam9UnlockedThisFlip}
               curveStrength={DEFAULT_CURVE_STRENGTH}
               horizontalFov={DEFAULT_HORIZONTAL_FOV}
@@ -1864,15 +2331,15 @@ export default function App() {
           </div>
         )}
 
-        {/* Top-Left Mute Call (Nights 1-4 Repeat) */}
-        {selectedNight >= 1 &&
+        {/* Top-Left Utility Button (Mute Call on repeat N1-4) */}
+        {gameState === 'PLAYING' &&
+          selectedNight >= 1 &&
           selectedNight <= 4 &&
-          gameState === 'PLAYING' &&
           isRepeatNightPlay &&
           nightCallPlaying &&
           !nightCallMuted &&
           !cameraOpen && (
-            <div className="absolute top-4 left-4 z-50 flex items-center gap-2.5">
+            <div className="absolute top-4 left-4 z-[70]">
               <button
                 type="button"
                 onClick={handleMuteCall}
@@ -1883,8 +2350,11 @@ export default function App() {
             </div>
           )}
 
-        {/* Persistent Game HUD (Nights 1-5) */}
-        {selectedNight !== 6 && (gameState === 'PLAYING' || gameState === 'POWER_OUT') && (
+        {/* Rare Non-Blocking Fullscreen IT'S ME Hallucination Overlay */}
+        {gameState === 'PLAYING' && <ItsMeOverlay active={itsMeActive} />}
+
+        {/* Persistent Game HUD (Nights 1-5 & Custom Night Classic) */}
+        {!isNight6View && (gameState === 'PLAYING' || gameState === 'POWER_OUT') && (
           <GameHud
             night={selectedNight}
             hourLabel={hourLabel}
@@ -1892,6 +2362,8 @@ export default function App() {
             usageBars={usageBars}
             temperature={temperature}
             demerits={demerits}
+            showTemperature={showTemperatureHud}
+            showDemerits={showDemeritsHud}
             cameraOpen={cameraOpen}
             powerOut={gameState === 'POWER_OUT'}
             onToggleCamera={handleToggleCamera}
@@ -1903,16 +2375,18 @@ export default function App() {
           <JumpscareOverlay
             attacker={attacker}
             isPowerOut={powerOutJumpscare}
-            isWitheredNight6={selectedNight === 6}
+            isWitheredNight6={isNight6View}
             onOfficeShakeChange={setOfficeJumpscareShake}
             subscribeAudioEnd={(onEnded) =>
-              soundEngine.subscribeJumpscareEnd(onEnded, attacker, selectedNight === 6)
+              soundEngine.subscribeJumpscareEnd(onEnded, attacker, isNight6View)
             }
             onStaticPhaseStart={() => {
               soundEngine.stopJumpscare();
               soundEngine.playStaticBurst(2.8);
             }}
-            onComplete={() => setGameState('GAME_OVER')}
+            onComplete={() =>
+              setGameState(Math.random() < 1 / 9 ? 'GAME_OVER_CUTSCENE' : 'GAME_OVER')
+            }
           />
         )}
       </main>
@@ -1943,6 +2417,24 @@ export default function App() {
         }}
       >
         {stageContent}
+        {forFunPhase > 0 && (
+          <div className="absolute inset-0 z-[110] bg-black pointer-events-auto overflow-hidden">
+            <img
+              src="/assets/aistudio/for_fun_1_d1043ea0.jpg"
+              alt=""
+              draggable={false}
+              className="absolute inset-0 w-full h-full object-cover select-none"
+              style={{ visibility: forFunPhase === 1 ? 'visible' : 'hidden' }}
+            />
+            <img
+              src="/assets/aistudio/for_fun_2_bc3015dc.jpg"
+              alt=""
+              draggable={false}
+              className="absolute inset-0 w-full h-full object-cover select-none"
+              style={{ visibility: forFunPhase === 2 ? 'visible' : 'hidden' }}
+            />
+          </div>
+        )}
         {newGameFadeActive && (
           <div
             className={`absolute -inset-[2px] z-[120] bg-black pointer-events-auto transition-opacity duration-[2000ms] ease-in-out ${

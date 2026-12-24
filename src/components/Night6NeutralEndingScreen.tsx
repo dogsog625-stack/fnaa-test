@@ -1588,7 +1588,10 @@ export const Night6NeutralEndingScreen: React.FC<Night6NeutralEndingScreenProps>
           {showReturnButton && (
             <button
               type="button"
-              onClick={() => onCompleteRef.current()}
+              onClick={() => {
+                soundEngine.playCameraSwitch();
+                onCompleteRef.current();
+              }}
               className="group relative py-2 px-4 bg-transparent border-0 text-[#5c564e] hover:text-[#91887b] font-display text-3xl font-bold tracking-wider flex items-center justify-center transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]"
             >
               <span

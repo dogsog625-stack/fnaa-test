@@ -387,6 +387,56 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
   );
 };
 
+interface GameOverCutsceneProps {
+  onComplete: () => void;
+}
+
+export const GameOverCutscene: React.FC<GameOverCutsceneProps> = ({
+  onComplete,
+}) => {
+  const [phase, setPhase] = useState<1 | 2>(1);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    setPhase(1);
+    soundEngine.playGameOverBreathing();
+
+    const phaseTimer = window.setTimeout(() => {
+      setPhase(2);
+    }, 4000);
+
+    const endTimer = window.setTimeout(() => {
+      onCompleteRef.current();
+    }, 8000);
+
+    return () => {
+      window.clearTimeout(phaseTimer);
+      window.clearTimeout(endTimer);
+      soundEngine.stopGameOverBreathing();
+    };
+  }, []);
+
+  return (
+    <div className="absolute inset-0 z-50 bg-black overflow-hidden select-none">
+      <img
+        src="/assets/aistudio/game_over_ng_6680353e.jpg"
+        alt=""
+        draggable={false}
+        className="absolute inset-0 w-full h-full object-cover select-none"
+        style={{ visibility: phase === 1 ? 'visible' : 'hidden' }}
+      />
+      <img
+        src="/assets/aistudio/game_over_ng_2_6c883f29.jpg"
+        alt=""
+        draggable={false}
+        className="absolute inset-0 w-full h-full object-cover select-none"
+        style={{ visibility: phase === 2 ? 'visible' : 'hidden' }}
+      />
+    </div>
+  );
+};
+
 interface GameOverScreenProps {
   onRetry: () => void;
   onMenu: () => void;
@@ -503,7 +553,10 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
         >
           <button
             type="button"
-            onClick={onRetry}
+            onClick={() => {
+              soundEngine.playCameraSwitch();
+              onRetry();
+            }}
             disabled={!showActions}
             className="group py-2 px-3 bg-transparent border-0 text-white hover:text-red-300 font-display text-3xl font-bold tracking-wider flex items-center gap-3 transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_4px_14px_rgba(0,0,0,0.95)]"
           >
@@ -518,7 +571,10 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
 
           <button
             type="button"
-            onClick={onMenu}
+            onClick={() => {
+              soundEngine.playCameraSwitch();
+              onMenu();
+            }}
             disabled={!showActions}
             className="group py-2 px-3 bg-transparent border-0 text-white hover:text-red-300 font-display text-3xl font-bold tracking-wider flex items-center gap-3 transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_4px_14px_rgba(0,0,0,0.95)]"
           >
@@ -571,7 +627,10 @@ export const NightCompleteScreen: React.FC<NightCompleteScreenProps> = ({
           {night === 6 ? (
             <button
               type="button"
-              onClick={onNextNight}
+              onClick={() => {
+                soundEngine.playCameraSwitch();
+                onNextNight();
+              }}
               aria-label="Proceed to ending"
               className="py-2 px-4 bg-transparent border-0 text-white hover:text-emerald-300 font-display text-5xl font-bold tracking-widest transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none"
             >
@@ -582,7 +641,10 @@ export const NightCompleteScreen: React.FC<NightCompleteScreenProps> = ({
               {hasNextNight && (
                 <button
                   type="button"
-                  onClick={onNextNight}
+                  onClick={() => {
+                    soundEngine.playCameraSwitch();
+                    onNextNight();
+                  }}
                   className="group py-2 px-3 bg-transparent border-0 text-white hover:text-emerald-300 font-display text-3xl font-bold tracking-wider flex items-center gap-3 transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none"
                 >
                   <span
@@ -596,7 +658,10 @@ export const NightCompleteScreen: React.FC<NightCompleteScreenProps> = ({
               )}
               <button
                 type="button"
-                onClick={onMenu}
+                onClick={() => {
+                  soundEngine.playCameraSwitch();
+                  onMenu();
+                }}
                 className="group py-2 px-3 bg-transparent border-0 text-white hover:text-emerald-300 font-display text-3xl font-bold tracking-wider flex items-center gap-3 transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none"
               >
                 <span

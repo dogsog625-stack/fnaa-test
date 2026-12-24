@@ -12,6 +12,7 @@ export type GameState =
   | 'PLAYING'
   | 'POWER_OUT'
   | 'JUMPSCARE'
+  | 'GAME_OVER_CUTSCENE'
   | 'GAME_OVER'
   | 'NIGHT_COMPLETE'
   | 'NIGHT_6_ENDING';
@@ -62,3 +63,42 @@ export interface NightConfig {
   doorWaitSeconds: number;
   moveIntervalSeconds: number;
 }
+
+export type CustomNightMode = 'classic' | 'night6';
+
+export interface CustomClassicLevels {
+  mr_wynce: number;
+  mr_tai: number;
+  mr_ng: number;
+  keele: number;
+  cheong: number;
+  funtime_ng: number;
+  golden_wynce: number;
+}
+
+export interface CustomNight6Levels {
+  mr_wynce: number;
+  mr_tai: number;
+  mr_ng: number;
+  keele: number;
+  cheong: number;
+}
+
+export const DEFAULT_CUSTOM_CLASSIC_LEVELS: CustomClassicLevels = {
+  mr_wynce: 0,
+  mr_tai: 0,
+  mr_ng: 0,
+  keele: 0,
+  cheong: 0,
+  funtime_ng: 0,
+  golden_wynce: 0,
+};
+
+export const DEFAULT_CUSTOM_NIGHT6_LEVELS: CustomNight6Levels = {
+  mr_wynce: 0,
+  mr_tai: 0,
+  mr_ng: 0,
+  keele: 0,
+  cheong: 0,
+};
+

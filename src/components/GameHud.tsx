@@ -7,7 +7,9 @@ interface GameHudProps {
   battery: number;
   usageBars: number; // 1..5
   temperature: number;
-  demerits: number; // 0..3 (Night 5 only)
+  demerits: number; // 0..3 (Night 5 / custom Golden Wynce)
+  showTemperature?: boolean;
+  showDemerits?: boolean;
   cameraOpen: boolean;
   powerOut: boolean;
   onToggleCamera: () => void;
@@ -20,10 +22,14 @@ export const GameHud: React.FC<GameHudProps> = ({
   usageBars,
   temperature,
   demerits,
+  showTemperature,
+  showDemerits,
   cameraOpen,
   powerOut,
   onToggleCamera,
 }) => {
+  const displayTemperatureHud = showTemperature ?? night >= 2;
+  const displayDemeritsHud = showDemerits ?? night === 5;
   const roundedBattery = Math.max(0, Math.ceil(battery));
   const heatCfg = getKeeleHeatConfig(night);
   const displayTemp = Math.min(
@@ -111,8 +117,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* Night 2+ Room Temperature (°C) */}
-        {night >= 2 && (
+        {/* Night 2+ / Custom Keele Room Temperature (°C) */}
+        {displayTemperatureHud && (
           <div className="flex items-baseline justify-between gap-4 mt-1.5">
             <span className="text-base text-slate-100 drop-shadow">Temperature</span>
             <span
@@ -158,8 +164,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Night 5 Demerits HUD */}
-      {night === 5 && (
+      {/* Bottom-Right Night 5 / Custom Golden Wynce Demerits HUD */}
+      {displayDemeritsHud && (
         <div className="absolute bottom-4 right-4 z-40 flex items-center gap-2.5 px-1 py-0.5 pointer-events-none">
           <span className="text-base text-slate-100 drop-shadow">
             <strong className="text-white tracking-wider">DEMERITS:</strong>

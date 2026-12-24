@@ -74,6 +74,83 @@ class SoundEngine {
   private activeRandomAmbientIndex: number | null = null;
   private lastRandomAmbientIndex: number | null = null;
   private nightAmbienceAudio: HTMLAudioElement | null = null;
+  private itsMeAudio: HTMLAudioElement | null = null;
+  private forFunBreathingAudio: HTMLAudioElement | null = null;
+  private forFunSpringtrapAudio: HTMLAudioElement | null = null;
+  private gameOverBreathingAudio: HTMLAudioElement | null = null;
+  private gameOverBreathingBytes: Promise<ArrayBuffer | null> | null = null;
+  private gameOverBreathingBuffer: AudioBuffer | null = null;
+  private gameOverBreathingSource: AudioBufferSourceNode | null = null;
+  private gameOverBreathingToken = 0;
+
+  private ensureItsMeAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.itsMeAudio) {
+      this.itsMeAudio = new Audio('/assets/aistudio/FNaF_Sound_Effect_-_It_s_Me_95814c2b.mp3');
+      this.itsMeAudio.preload = 'auto';
+      this.itsMeAudio.loop = false;
+      this.itsMeAudio.volume = this.isMuted ? 0 : 0.95;
+    }
+    return this.itsMeAudio;
+  }
+
+  private ensureForFunBreathingAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.forFunBreathingAudio) {
+      this.forFunBreathingAudio = new Audio(
+        '/assets/aistudio/New_Project_-_heavy_breathing_3097314d.wav'
+      );
+      this.forFunBreathingAudio.preload = 'auto';
+      this.forFunBreathingAudio.loop = false;
+      this.forFunBreathingAudio.volume = this.isMuted ? 0 : 0.95;
+    }
+    return this.forFunBreathingAudio;
+  }
+
+  private ensureForFunSpringtrapAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.forFunSpringtrapAudio) {
+      this.forFunSpringtrapAudio = new Audio(
+        '/assets/aistudio/FNAF_3_Springtrap_rare_screen_sound_bf1442f9.mp3'
+      );
+      this.forFunSpringtrapAudio.preload = 'auto';
+      this.forFunSpringtrapAudio.loop = false;
+      this.forFunSpringtrapAudio.volume = this.isMuted ? 0 : 0.95;
+    }
+    return this.forFunSpringtrapAudio;
+  }
+
+  private ensureGameOverBreathingAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.gameOverBreathingAudio) {
+      this.gameOverBreathingAudio = new Audio(
+        '/assets/aistudio/New_Project_-_heavy_breathing_3097314d.wav'
+      );
+      this.gameOverBreathingAudio.preload = 'auto';
+      this.gameOverBreathingAudio.loop = false;
+      this.gameOverBreathingAudio.volume = this.isMuted ? 0 : 0.95;
+      try {
+        this.gameOverBreathingAudio.load();
+      } catch {
+        // ignore
+      }
+    }
+    return this.gameOverBreathingAudio;
+  }
+
+  private ensureGameOverBreathingBytes(): Promise<ArrayBuffer | null> {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+      return Promise.resolve(null);
+    }
+    if (!this.gameOverBreathingBytes) {
+      this.gameOverBreathingBytes = fetch(
+        '/assets/aistudio/New_Project_-_heavy_breathing_3097314d.wav'
+      )
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .catch(() => null);
+    }
+    return this.gameOverBreathingBytes;
+  }
 
   private ensureNightAmbienceAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
@@ -482,7 +559,6 @@ class SoundEngine {
     this.stopFuntimeAttack();
     for (const audio of [
       this.cameraOpenAudio,
-      this.cameraBlipAudio,
       this.doorSlamAudio,
       this.windowScareAudio,
       this.footstepAudio,
@@ -628,6 +704,18 @@ class SoundEngine {
     }
     if (this.glitchSfxAudio) {
       this.glitchSfxAudio.volume = muted ? 0 : 0.95;
+    }
+    if (this.itsMeAudio) {
+      this.itsMeAudio.volume = muted ? 0 : 0.95;
+    }
+    if (this.forFunBreathingAudio) {
+      this.forFunBreathingAudio.volume = muted ? 0 : 0.95;
+    }
+    if (this.forFunSpringtrapAudio) {
+      this.forFunSpringtrapAudio.volume = muted ? 0 : 0.95;
+    }
+    if (this.gameOverBreathingAudio) {
+      this.gameOverBreathingAudio.volume = muted ? 0 : 0.95;
     }
     if (this.sixAmAudio) {
       this.sixAmAudio.volume = muted ? 0 : 0.85;
@@ -1425,6 +1513,10 @@ class SoundEngine {
     }
   }
 
+  public preloadCameraSwitch() {
+    this.ensureCameraBlipAudio();
+  }
+
   public playCameraSwitch() {
     const audio = this.ensureCameraBlipAudio();
     if (!audio) return;
@@ -1881,6 +1973,175 @@ class SoundEngine {
     try {
       this.gameOverAudio.pause();
       this.gameOverAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
+
+  public preloadItsMeSound() {
+    this.ensureItsMeAudio();
+  }
+
+  public playItsMeSound() {
+    const audio = this.ensureItsMeAudio();
+    if (!audio) return;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.volume = this.isMuted ? 0 : 0.95;
+      void audio.play().catch(() => {});
+    } catch {
+      // ignore autoplay restriction
+    }
+  }
+
+  public stopItsMeSound() {
+    if (!this.itsMeAudio) return;
+    try {
+      this.itsMeAudio.pause();
+      this.itsMeAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
+
+  public preloadForFunCutsceneAudio() {
+    this.ensureForFunBreathingAudio();
+    this.ensureForFunSpringtrapAudio();
+  }
+
+  public playForFunCutsceneAudio() {
+    const breathing = this.ensureForFunBreathingAudio();
+    const springtrap = this.ensureForFunSpringtrapAudio();
+    for (const audio of [breathing, springtrap]) {
+      if (!audio) continue;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.volume = this.isMuted ? 0 : 0.95;
+        void audio.play().catch(() => {});
+      } catch {
+        // ignore autoplay restriction
+      }
+    }
+  }
+
+  public stopForFunCutsceneAudio() {
+    for (const audio of [this.forFunBreathingAudio, this.forFunSpringtrapAudio]) {
+      if (!audio) continue;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public preloadGameOverBreathing() {
+    this.ensureGameOverBreathingAudio();
+    void this.ensureGameOverBreathingBytes();
+  }
+
+  public unlockAudioContext() {
+    this.ensureContext();
+    void this.ensureGameOverBreathingBytes();
+  }
+
+  public playGameOverBreathing() {
+    this.stopGameOverBreathing();
+    const token = ++this.gameOverBreathingToken;
+
+    const playHtmlFallback = () => {
+      if (token !== this.gameOverBreathingToken) return;
+      const audio = this.ensureGameOverBreathingAudio();
+      if (!audio) return;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.volume = this.isMuted ? 0 : 0.95;
+        void audio.play().catch(() => {});
+      } catch {
+        // ignore autoplay restriction
+      }
+    };
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) {
+      playHtmlFallback();
+      return;
+    }
+
+    const startBuffer = (buffer: AudioBuffer) => {
+      if (token !== this.gameOverBreathingToken || !this.ctx || !this.masterGain) {
+        return;
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = false;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 1.0;
+      source.connect(gain);
+      gain.connect(this.masterGain);
+      source.onended = () => {
+        if (this.gameOverBreathingSource === source) {
+          this.gameOverBreathingSource = null;
+        }
+        try {
+          source.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      this.gameOverBreathingSource = source;
+      source.start(0);
+    };
+
+    if (this.gameOverBreathingBuffer) {
+      startBuffer(this.gameOverBreathingBuffer);
+      return;
+    }
+
+    void this.ensureGameOverBreathingBytes()
+      .then((raw) => {
+        if (!raw || token !== this.gameOverBreathingToken) return null;
+        // Slice a copy so decodeAudioData never detaches the cached buffer
+        return ctx.decodeAudioData(raw.slice(0));
+      })
+      .then((decoded) => {
+        if (!decoded) {
+          playHtmlFallback();
+          return;
+        }
+        this.gameOverBreathingBuffer = decoded;
+        startBuffer(decoded);
+      })
+      .catch(() => {
+        playHtmlFallback();
+      });
+  }
+
+  public stopGameOverBreathing() {
+    this.gameOverBreathingToken += 1;
+    if (this.gameOverBreathingSource) {
+      const src = this.gameOverBreathingSource;
+      this.gameOverBreathingSource = null;
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore if already stopped
+      }
+    }
+    if (!this.gameOverBreathingAudio) return;
+    try {
+      this.gameOverBreathingAudio.pause();
+      this.gameOverBreathingAudio.currentTime = 0;
     } catch {
       // ignore
     }

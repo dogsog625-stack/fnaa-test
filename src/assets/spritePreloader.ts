@@ -6,6 +6,10 @@ export const STARTUP_AND_MENU_SPRITES: readonly string[] = [
   TITLE_BG_SRC,
   '/assets/aistudio/night_1_newspaper_b366fe10.webp',
   '/assets/aistudio/New_Project__81__7dc99092.jpg',
+  '/assets/aistudio/for_fun_1_d1043ea0.jpg',
+  '/assets/aistudio/for_fun_2_bc3015dc.jpg',
+  '/assets/aistudio/game_over_ng_6680353e.jpg',
+  '/assets/aistudio/game_over_ng_2_6c883f29.jpg',
 ];
 
 export const NIGHTS_1_TO_5_SPRITES: readonly string[] = [
@@ -19,6 +23,9 @@ export const NIGHTS_1_TO_5_SPRITES: readonly string[] = [
   '/assets/aistudio/funtime_ng_armed_94fc44bf.png',
   '/assets/aistudio/bloody_eye_01162e4b.jpg',
   '/assets/aistudio/GOLDEN_WYNCE_9b12952d.png',
+  '/assets/aistudio/its_me_tai_4c08f03b.jpg',
+  '/assets/aistudio/itsme_wynce_3bb4718f.jpg',
+  '/assets/aistudio/itsme_keele_d125d3b9.jpg',
 
   // Cameras & Keele Heat Stages
   '/assets/aistudio/mr_wynce_sprite_1_643dd65b.png',
@@ -60,6 +67,8 @@ export const NIGHT_6_SPRITES: readonly string[] = [
   '/assets/aistudio/withered_ng_hallway_3028a121.png',
   '/assets/aistudio/withered_tai_hallway_d6f4fb30.png',
   '/assets/aistudio/withered_cheong_camera_19e64af4.jpg',
+  '/assets/aistudio/its_me_tai_4c08f03b.jpg',
+  '/assets/aistudio/itsme_wynce_3bb4718f.jpg',
   '/assets/aistudio/keele_bang_1_470b6fc5.webp',
   '/assets/aistudio/keele_bang_2_9bfb96ab.webp',
   '/assets/aistudio/withered_keele_running_80be8c5b.webp',

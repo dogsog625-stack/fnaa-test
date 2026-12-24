@@ -29,6 +29,7 @@ interface OfficeViewProps {
   goldenWynceSlip?: { x: number; y: number } | null;
   whiteTaiActive?: boolean;
   funtimeNgArmedActive?: boolean;
+  memoItsMeKeele?: boolean;
   onCollectGoldenWynceSlip?: () => void;
   cameraCount?: number;
   curveStrength: number;
@@ -438,6 +439,7 @@ export const OfficeView: React.FC<OfficeViewProps> = ({
   goldenWynceSlip = null,
   whiteTaiActive = false,
   funtimeNgArmedActive = false,
+  memoItsMeKeele = false,
   onCollectGoldenWynceSlip,
   cameraCount = 7,
   curveStrength,
@@ -1254,21 +1256,21 @@ export const OfficeView: React.FC<OfficeViewProps> = ({
             </div>
           </div>
 
-          {/* === CENTER WALL: CELEBRATE POSTER, CLOCK & MEMO WITH WALL AO SHADOWS === */}
+          {/* === CENTER WALL: AXCELLIANS POSTER, CLOCK & MEMO WITH WALL AO SHADOWS === */}
           <div className="absolute top-[14%] left-1/2 -translate-x-1/2 w-[34%] flex items-start justify-center gap-6">
             <button
               type="button"
               onClick={onPosterHonk}
-              aria-label="Celebrate Poster"
-              title="Celebrate Poster"
+              aria-label="Axcellians Poster"
+              title="Axcellians Poster"
               className="group relative w-44 h-56 bg-slate-900 border-4 border-stone-800 rounded-xs p-2.5 flex flex-col items-center justify-between hover:brightness-110 data-[stage-hover=true]:brightness-110 active:scale-[0.99] data-[stage-active=true]:scale-[0.99] transition cursor-pointer shrink-0"
               style={{
                 boxShadow:
                   '0 18px 28px rgba(0,0,0,0.82), 0 0 0 1px rgba(255,255,255,0.08)',
               }}
             >
-              <span className="font-display text-amber-300 text-2xl tracking-wider leading-none">
-                CELEBRATE!
+              <span className="font-display text-amber-300 text-[23px] tracking-wide whitespace-nowrap leading-none">
+                AXCELLIANS!
               </span>
               <div className="flex items-end justify-center w-full h-32 bg-slate-950/90 rounded-xs px-0 py-1 overflow-hidden shadow-inner">
                 <AnimatronicSvg id="mr_ng" pose="stage" className="h-[88px] w-auto max-w-none shrink-0 -mx-[26px]" />
@@ -1276,7 +1278,7 @@ export const OfficeView: React.FC<OfficeViewProps> = ({
                 <AnimatronicSvg id="mr_tai" pose="stage" className="h-[92px] w-auto max-w-none shrink-0 -mx-[26px]" />
               </div>
               <span className="text-xs font-mono-tabular text-slate-300 leading-none">
-                MR. WYNCE&apos;S ISLAND · EST. 1993
+                MR. WYNCE&apos;S SCHOOL · EST. 1993
               </span>
             </button>
 
@@ -1295,21 +1297,37 @@ export const OfficeView: React.FC<OfficeViewProps> = ({
                 </span>
                 <span className="font-mono-tabular text-xl font-bold leading-tight">{hourLabel}</span>
               </div>
-              <div
-                className="relative w-56 text-slate-900 border border-stone-600 p-2.5 rounded-xs rotate-1 overflow-hidden"
-                style={{
-                  background: 'linear-gradient(155deg, #fef3c7 0%, #fde68a 60%, #d97706 160%)',
-                  boxShadow: '0 10px 18px rgba(0,0,0,0.68)',
-                }}
-              >
-                <p className="relative z-10 text-[15px] font-bold leading-[1.15]">
-                  {night === 5
-                    ? 'GOLDEN WYNCE IS HERE'
-                    : 'MEMO FROM ALUMNI: Beware of the Golden Wynce. He is a force to be reckoned with. Keep track of your demerits, or else he will find you.'}
-                </p>
-                {/* Faint Staggered Light-Red Blood Handprint Over Memo */}
-                <MemoBloodHandprint />
-              </div>
+              {memoItsMeKeele ? (
+                <div
+                  className="relative w-56 aspect-video border border-stone-600 rounded-xs rotate-1 overflow-hidden bg-black"
+                  style={{
+                    boxShadow: '0 10px 18px rgba(0,0,0,0.68)',
+                  }}
+                >
+                  <img
+                    src="/assets/aistudio/itsme_keele_d125d3b9.jpg"
+                    alt="IT'S ME"
+                    draggable={false}
+                    className="w-full h-full object-cover select-none"
+                  />
+                </div>
+              ) : (
+                <div
+                  className="relative w-56 text-slate-900 border border-stone-600 p-2.5 rounded-xs rotate-1 overflow-hidden"
+                  style={{
+                    background: 'linear-gradient(155deg, #fef3c7 0%, #fde68a 60%, #d97706 160%)',
+                    boxShadow: '0 10px 18px rgba(0,0,0,0.68)',
+                  }}
+                >
+                  <p className="relative z-10 text-[15px] font-bold leading-[1.15]">
+                    {night === 5
+                      ? 'GOLDEN WYNCE IS HERE'
+                      : 'MEMO FROM ALUMNI: Beware of the Golden Wynce. He is a force to be reckoned with. Keep track of your demerits, or else he will find you.'}
+                  </p>
+                  {/* Faint Staggered Light-Red Blood Handprint Over Memo */}
+                  <MemoBloodHandprint />
+                </div>
+              )}
             </div>
           </div>
 
