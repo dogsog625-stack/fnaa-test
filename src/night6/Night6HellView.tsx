@@ -405,6 +405,8 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
   const [cassetteSpinning, setCassetteSpinning] = useState<boolean>(false);
   const [shredderActive, setShredderActive] = useState<boolean>(false);
   const [shadowWynceVariant, setShadowWynceVariant] = useState<0 | 1 | null>(null);
+  const shadowWynceVariantRef = useRef<0 | 1 | null>(null);
+  shadowWynceVariantRef.current = shadowWynceVariant;
   const [shadowWynceHallPhase, setShadowWynceHallPhase] =
     useState<ShadowWynceHallPhase>('NONE');
 
@@ -1504,6 +1506,27 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
         )
         .map((t) => ({ id: t.id, node: t.node }));
 
+      const camThreats = s.threats
+        .filter(
+          (
+            t
+          ): t is Night6ThreatState & {
+            node: Night6CameraId;
+          } =>
+            t.aggression > 0 &&
+            t.node !== 'HALL_FAR' &&
+            t.node !== 'HALL_MID' &&
+            t.node !== 'HALL_NEAR'
+        )
+        .map((t) => ({ id: t.id, node: t.node }));
+
+      const activePhone = s.phones[s.activeCamera];
+      const cheongVisibleInCam =
+        (s.cheong.phase === 'SPOTTED' && s.cheong.room === s.activeCamera) ||
+        (s.cheong.phase === 'LOCKED_OUT' &&
+          s.cheong.glitchActive &&
+          s.cheong.room === s.activeCamera);
+
       gameplayReplayStore.recordFrame('night6', {
         t: Date.now(),
         pan: panRef.current,
@@ -1512,6 +1535,17 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
         activeCamera: s.activeCamera,
         hourLabel: hourLabelRef.current,
         hallThreats,
+        camThreats,
+        keele: {
+          phase: s.keele.phase,
+          room: s.keele.room,
+          frame: s.keele.frame,
+        },
+        cheongVisibleInCam,
+        phoneRinging: Boolean(
+          activePhone && (activePhone.cueing || activePhone.ringFlashRemaining > 0)
+        ),
+        shadowWynceVariant: shadowWynceVariantRef.current,
         shadowWynceSeenInHall: shadowWynceHallPhaseRef.current === 'SEEN',
       });
     };

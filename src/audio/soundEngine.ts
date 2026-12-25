@@ -82,6 +82,12 @@ class SoundEngine {
   private gameOverBreathingBuffer: AudioBuffer | null = null;
   private gameOverBreathingSource: AudioBufferSourceNode | null = null;
   private gameOverBreathingToken = 0;
+  private intermissionPaused = false;
+  private pausedForIntermission = new Set<HTMLAudioElement>();
+  private wasCtxRunningBeforeIntermission = false;
+  private cheongStaticEndsAt: number | null = null;
+  private cheongStaticRemainingMs: number | null = null;
+  private deferredFuntimeOnEnded: (() => void) | null = null;
 
   private ensureItsMeAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
@@ -622,6 +628,12 @@ class SoundEngine {
     this.keeleMoveCleanup = null;
     this.lastFootstepTime = 0;
     this.activeJumpscareAudio = null;
+    this.pausedForIntermission.clear();
+    this.intermissionPaused = false;
+    this.wasCtxRunningBeforeIntermission = false;
+    this.cheongStaticEndsAt = null;
+    this.cheongStaticRemainingMs = null;
+    this.deferredFuntimeOnEnded = null;
     this.stopRandomAmbience();
   }
 
@@ -894,6 +906,7 @@ class SoundEngine {
 
     // 2. Damp Office Water Drip Plinks
     this.dripIntervalId = window.setInterval(() => {
+      if (this.intermissionPaused) return;
       if (Math.random() < 0.7) {
         this.playWaterDrip();
       }
@@ -1160,6 +1173,8 @@ class SoundEngine {
       window.clearTimeout(this.cheongStaticTimerId);
       this.cheongStaticTimerId = null;
     }
+    this.cheongStaticEndsAt = null;
+    this.cheongStaticRemainingMs = null;
     if (this.cheongStaticAudio) {
       try {
         this.cheongStaticAudio.pause();
@@ -1181,8 +1196,10 @@ class SoundEngine {
     } catch {
       // ignore autoplay restriction
     }
+    this.cheongStaticEndsAt = Date.now() + durationMs;
     this.cheongStaticTimerId = window.setTimeout(() => {
       this.cheongStaticTimerId = null;
+      this.cheongStaticEndsAt = null;
       this.stopCheongStatic();
     }, durationMs);
   }
@@ -1230,6 +1247,7 @@ class SoundEngine {
   }
 
   public playRandomAmbientClip(): boolean {
+    if (this.intermissionPaused) return false;
     if (this.isRandomAmbientPlaying()) return false;
 
     const candidates: number[] = [];
@@ -1352,6 +1370,10 @@ class SoundEngine {
       if (this.funtimeAttackCleanup === cancel) {
         this.funtimeAttackCleanup = null;
       }
+      if (this.intermissionPaused) {
+        this.deferredFuntimeOnEnded = onEnded;
+        return;
+      }
       onEnded();
     };
 
@@ -1362,7 +1384,14 @@ class SoundEngine {
         Number.isFinite(audio.duration) && audio.duration > 0
           ? Math.ceil(audio.duration * 1000) + 250
           : 5100;
-      fallbackId = window.setTimeout(finish, ms);
+      fallbackId = window.setTimeout(() => {
+        if (this.intermissionPaused) {
+          // Wait for natural ended event after audio resumes instead of expiring mid-cutscene
+          fallbackId = 0;
+          return;
+        }
+        finish();
+      }, ms);
     };
 
     const onAudioError = () => {
@@ -2131,6 +2160,106 @@ class SoundEngine {
       this.gameOverBreathingAudio.currentTime = 0;
     } catch {
       // ignore
+    }
+  }
+
+  public pauseForIntermission() {
+    if (this.intermissionPaused) return;
+    this.intermissionPaused = true;
+    this.pausedForIntermission.clear();
+
+    const candidates: Array<HTMLAudioElement | null> = [
+      this.nightAmbienceAudio,
+      this.night1CallAudio,
+      this.night2CallAudio,
+      this.night3CallAudio,
+      this.night4CallAudio,
+      this.cameraOpenAudio,
+      this.cameraBlipAudio,
+      this.doorSlamAudio,
+      this.windowScareAudio,
+      this.footstepAudio,
+      this.mrNgFootstepAudio,
+      this.keeleMoveAudio,
+      this.funtimeLeftAudio,
+      this.funtimeRightAudio,
+      this.funtimeThemeAudio,
+      this.glitchSfxAudio,
+      this.xorAudio,
+      this.demeritAudio,
+      this.posterAudio,
+      this.cheongStaticAudio,
+      this.failedCheongAudio,
+      this.doorErrorAudio,
+      this.itsMeAudio,
+      ...this.randomAmbientAudios,
+      ...Array.from(this.activeFootstepAudios.keys()),
+    ];
+
+    for (const audio of candidates) {
+      if (!audio || audio.paused || audio.ended) continue;
+      this.pausedForIntermission.add(audio);
+      try {
+        audio.pause();
+      } catch {
+        // ignore
+      }
+    }
+
+    if (this.cheongStaticTimerId !== null && this.cheongStaticEndsAt !== null) {
+      window.clearTimeout(this.cheongStaticTimerId);
+      this.cheongStaticTimerId = null;
+      this.cheongStaticRemainingMs = Math.max(0, this.cheongStaticEndsAt - Date.now());
+      this.cheongStaticEndsAt = null;
+    }
+
+    if (this.ctx && this.ctx.state === 'running') {
+      this.wasCtxRunningBeforeIntermission = true;
+      void this.ctx.suspend().catch(() => {});
+    } else {
+      this.wasCtxRunningBeforeIntermission = false;
+    }
+  }
+
+  public resumeAfterIntermission() {
+    if (!this.intermissionPaused) return;
+    this.intermissionPaused = false;
+
+    if (this.wasCtxRunningBeforeIntermission && this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    this.wasCtxRunningBeforeIntermission = false;
+
+    if (this.cheongStaticRemainingMs !== null) {
+      const remaining = this.cheongStaticRemainingMs;
+      this.cheongStaticRemainingMs = null;
+      if (remaining > 0) {
+        this.cheongStaticEndsAt = Date.now() + remaining;
+        this.cheongStaticTimerId = window.setTimeout(() => {
+          this.cheongStaticTimerId = null;
+          this.cheongStaticEndsAt = null;
+          this.stopCheongStatic();
+        }, remaining);
+      } else {
+        this.stopCheongStatic();
+      }
+    }
+
+    const toResume = Array.from(this.pausedForIntermission);
+    this.pausedForIntermission.clear();
+    for (const audio of toResume) {
+      if (audio.ended) continue;
+      try {
+        void audio.play().catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
+
+    if (this.deferredFuntimeOnEnded) {
+      const cb = this.deferredFuntimeOnEnded;
+      this.deferredFuntimeOnEnded = null;
+      cb();
     }
   }
 }

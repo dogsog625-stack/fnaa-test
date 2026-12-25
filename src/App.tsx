@@ -32,6 +32,7 @@ import {
 import { OfficeView } from './components/OfficeView';
 import { StartupWarningScreen } from './components/StartupWarningScreen';
 import { prewarmTitleHeadCrops, TitleScreen } from './components/TitleScreen';
+import { ZeroZeroOneIntermission } from './components/ZeroZeroOneIntermission';
 import { night6Audio } from './night6/night6Audio';
 import { Night6HellView } from './night6/Night6HellView';
 import {
@@ -386,6 +387,10 @@ export default function App() {
   const [itsMeActive, setItsMeActive] = useState<boolean>(false);
   const itsMeActiveRef = useRef<boolean>(false);
   const itsMeTimerRef = useRef<number | null>(null);
+  const itsMeEndsAtRef = useRef<number | null>(null);
+  const itsMeRemainingMsRef = useRef<number | null>(null);
+  const [intermissionActive, setIntermissionActive] = useState<boolean>(false);
+  const intermissionActiveRef = useRef<boolean>(false);
   const [memoItsMeKeele, setMemoItsMeKeele] = useState<boolean>(false);
   const [forFunPhase, setForFunPhase] = useState<0 | 1 | 2>(0);
   const forFunActiveRef = useRef<boolean>(false);
@@ -478,10 +483,20 @@ export default function App() {
     glitchStartId: number | null;
     endId: number | null;
     frameIntervalId: number | null;
+    glitchEndsAt: number | null;
+    glitchRemainingMs: number | null;
+    endEndsAt: number | null;
+    endRemainingMs: number | null;
+    inGlitchPhase: boolean;
   }>({
     glitchStartId: null,
     endId: null,
     frameIntervalId: null,
+    glitchEndsAt: null,
+    glitchRemainingMs: null,
+    endEndsAt: null,
+    endRemainingMs: null,
+    inGlitchPhase: false,
   });
   const {
     staticUntilByCameraRef: cctvStaticUntilRef,
@@ -526,6 +541,14 @@ export default function App() {
     powerOut: false,
     cameraOpen: false,
     activeCamera: 'CAM_1A' as CameraId,
+    animatronics: [] as Array<{
+      id: AnimatronicId;
+      location: AnimatronicState['location'];
+      heatStage?: AnimatronicState['heatStage'];
+    }>,
+    cheongCamera: null as CameraId | null,
+    showFuntimeNg: false,
+    showCam9: false,
     leftDoorAnimatronic: null as AnimatronicId | null,
     rightDoorAnimatronic: null as AnimatronicId | null,
     goldenWynceActive: false,
@@ -548,6 +571,19 @@ export default function App() {
     powerOut: gameState === 'POWER_OUT',
     cameraOpen,
     activeCamera,
+    animatronics: animatronics.map((a) => ({
+      id: a.id,
+      location: a.location,
+      heatStage: a.heatStage,
+    })),
+    cheongCamera,
+    showFuntimeNg:
+      (selectedNight === 3 ||
+        (selectedNight === 7 &&
+          customNightMode === 'classic' &&
+          customClassicLevels.funtime_ng > 0)) &&
+      funtimeNgAtCam3,
+    showCam9: cam9UnlockedThisFlip,
     leftDoorAnimatronic,
     rightDoorAnimatronic,
     goldenWynceActive,
@@ -565,6 +601,7 @@ export default function App() {
     }
 
     const captureTick = () => {
+      if (intermissionActiveRef.current) return;
       const s = replaySnapRef.current;
       const now = Date.now();
       gameplayReplayStore.recordFrame('night1_5', {
@@ -577,6 +614,11 @@ export default function App() {
         fanOn: s.fanOn,
         powerOut: s.powerOut,
         cameraOpen: s.cameraOpen,
+        activeCamera: s.activeCamera,
+        animatronics: s.animatronics,
+        cheongCamera: s.cheongCamera,
+        showFuntimeNg: s.showFuntimeNg,
+        showCam9: s.showCam9,
         leftDoorAnimatronic: s.leftDoorAnimatronic,
         rightDoorAnimatronic: s.rightDoorAnimatronic,
         goldenWynceActive: s.goldenWynceActive,
@@ -615,6 +657,11 @@ export default function App() {
       window.clearInterval(t.frameIntervalId);
       t.frameIntervalId = null;
     }
+    t.glitchEndsAt = null;
+    t.glitchRemainingMs = null;
+    t.endEndsAt = null;
+    t.endRemainingMs = null;
+    t.inGlitchPhase = false;
     if (resetTriggerFlags) {
       night1FuntimeDoneRef.current = false;
       night1FuntimeOpenedAfter3AmRef.current = false;
@@ -630,19 +677,23 @@ export default function App() {
       window.clearTimeout(itsMeTimerRef.current);
       itsMeTimerRef.current = null;
     }
+    itsMeEndsAtRef.current = null;
+    itsMeRemainingMsRef.current = null;
     itsMeActiveRef.current = false;
     soundEngine.stopItsMeSound();
     setItsMeActive(false);
   }, []);
 
   const triggerItsMe = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     if (itsMeActiveRef.current) return;
     itsMeActiveRef.current = true;
     setItsMeActive(true);
     soundEngine.playItsMeSound();
+    itsMeEndsAtRef.current = Date.now() + 3000;
     itsMeTimerRef.current = window.setTimeout(() => {
       itsMeTimerRef.current = null;
+      itsMeEndsAtRef.current = null;
       itsMeActiveRef.current = false;
       soundEngine.stopItsMeSound();
       setItsMeActive(false);
@@ -650,7 +701,7 @@ export default function App() {
   }, []);
 
   const rollItsMeChance = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     if (itsMeActiveRef.current) return;
     if (Math.random() < 1 / 80) {
       triggerItsMe();
@@ -692,10 +743,37 @@ export default function App() {
     }, 7000);
   }, []);
 
+  const updateNight1FuntimeGlitchBars = useCallback(() => {
+    const barCount = 7 + Math.floor(Math.random() * 9);
+    const bars = [];
+    for (let i = 0; i < barCount; i++) {
+      const fullWidth = Math.random() < 0.45;
+      bars.push({
+        topPct: Math.random() * 96,
+        heightPx: 2 + Math.floor(Math.random() * 24),
+        leftPct: fullWidth ? 0 : Math.random() * 65,
+        widthPct: fullWidth ? 100 : 25 + Math.random() * 75,
+        opacity: 0.45 + Math.random() * 0.55,
+        isDark: Math.random() < 0.18,
+      });
+    }
+    setNight1FuntimeGlitch({
+      flickerOpacity:
+        Math.random() < 0.28 ? 0.18 + Math.random() * 0.35 : 0.72 + Math.random() * 0.28,
+      invert: Math.random() < 0.26,
+      contrast: Math.random() < 0.45 ? 1.85 : 1.15,
+      brightness: Math.random() < 0.32 ? 1.7 : Math.random() < 0.28 ? 0.45 : 1.0,
+      jitterX: Math.floor(Math.random() * 25) - 12,
+      jitterY: Math.floor(Math.random() * 17) - 8,
+      bars,
+    });
+  }, []);
+
   const triggerNight1FuntimeArmed = useCallback(() => {
     const snap = stateRef.current;
     if (
       snap.gameState !== 'PLAYING' ||
+      intermissionActiveRef.current ||
       (snap.selectedNight !== 1 && snap.selectedNight !== 2)
     ) {
       return;
@@ -705,54 +783,163 @@ export default function App() {
     setNight1FuntimeGlitch(null);
     soundEngine.playFuntimeTheme();
 
+    const now = Date.now();
+    night1FuntimeTimersRef.current.inGlitchPhase = false;
+    night1FuntimeTimersRef.current.glitchEndsAt = now + 4000;
+    night1FuntimeTimersRef.current.endEndsAt = now + 7000;
+
     night1FuntimeTimersRef.current.glitchStartId = window.setTimeout(() => {
       night1FuntimeTimersRef.current.glitchStartId = null;
+      night1FuntimeTimersRef.current.glitchEndsAt = null;
       if (
         stateRef.current.gameState !== 'PLAYING' ||
+        intermissionActiveRef.current ||
         (stateRef.current.selectedNight !== 1 && stateRef.current.selectedNight !== 2)
       ) {
         return;
       }
+      night1FuntimeTimersRef.current.inGlitchPhase = true;
       soundEngine.stopFuntimeTheme();
       soundEngine.playGlitchSfx();
-
-      const updateBars = () => {
-        const barCount = 7 + Math.floor(Math.random() * 9);
-        const bars = [];
-        for (let i = 0; i < barCount; i++) {
-          const fullWidth = Math.random() < 0.45;
-          bars.push({
-            topPct: Math.random() * 96,
-            heightPx: 2 + Math.floor(Math.random() * 24),
-            leftPct: fullWidth ? 0 : Math.random() * 65,
-            widthPct: fullWidth ? 100 : 25 + Math.random() * 75,
-            opacity: 0.45 + Math.random() * 0.55,
-            isDark: Math.random() < 0.18,
-          });
-        }
-        setNight1FuntimeGlitch({
-          flickerOpacity:
-            Math.random() < 0.28 ? 0.18 + Math.random() * 0.35 : 0.72 + Math.random() * 0.28,
-          invert: Math.random() < 0.26,
-          contrast: Math.random() < 0.45 ? 1.85 : 1.15,
-          brightness: Math.random() < 0.32 ? 1.7 : Math.random() < 0.28 ? 0.45 : 1.0,
-          jitterX: Math.floor(Math.random() * 25) - 12,
-          jitterY: Math.floor(Math.random() * 17) - 8,
-          bars,
-        });
-      };
-
-      updateBars();
-      night1FuntimeTimersRef.current.frameIntervalId = window.setInterval(updateBars, 45);
+      updateNight1FuntimeGlitchBars();
+      night1FuntimeTimersRef.current.frameIntervalId = window.setInterval(
+        updateNight1FuntimeGlitchBars,
+        45
+      );
     }, 4000);
 
     night1FuntimeTimersRef.current.endId = window.setTimeout(() => {
       stopNight1FuntimeArmed(false);
     }, 7000);
-  }, [stopNight1FuntimeArmed]);
+  }, [stopNight1FuntimeArmed, updateNight1FuntimeGlitchBars]);
+
+  const handleStartIntermission = useCallback(() => {
+    const { gameState: curState, selectedNight: curNight, customNightMode: curMode } =
+      stateRef.current;
+    if (
+      curState !== 'PLAYING' ||
+      curNight < 1 ||
+      curNight > 5 ||
+      isNight6EngineActive(curNight, curMode) ||
+      intermissionActiveRef.current
+    ) {
+      return;
+    }
+
+    intermissionActiveRef.current = true;
+    setIntermissionActive(true);
+
+    // Pause active IT'S ME timer
+    if (itsMeTimerRef.current !== null && itsMeEndsAtRef.current !== null) {
+      window.clearTimeout(itsMeTimerRef.current);
+      itsMeTimerRef.current = null;
+      itsMeRemainingMsRef.current = Math.max(0, itsMeEndsAtRef.current - Date.now());
+      itsMeEndsAtRef.current = null;
+    }
+
+    // Pause active Night 1/2 Funtime Armed timers
+    const ft = night1FuntimeTimersRef.current;
+    const now = Date.now();
+    if (ft.glitchStartId !== null && ft.glitchEndsAt !== null) {
+      window.clearTimeout(ft.glitchStartId);
+      ft.glitchStartId = null;
+      ft.glitchRemainingMs = Math.max(0, ft.glitchEndsAt - now);
+      ft.glitchEndsAt = null;
+    }
+    if (ft.endId !== null && ft.endEndsAt !== null) {
+      window.clearTimeout(ft.endId);
+      ft.endId = null;
+      ft.endRemainingMs = Math.max(0, ft.endEndsAt - now);
+      ft.endEndsAt = null;
+    }
+    if (ft.frameIntervalId !== null) {
+      window.clearInterval(ft.frameIntervalId);
+      ft.frameIntervalId = null;
+    }
+
+    soundEngine.pauseForIntermission();
+  }, []);
+
+  const handleCompleteIntermission = useCallback(() => {
+    if (!intermissionActiveRef.current) return;
+    intermissionActiveRef.current = false;
+    setIntermissionActive(false);
+
+    soundEngine.resumeAfterIntermission();
+
+    // Resume IT'S ME timer if it was paused mid-flight
+    if (itsMeRemainingMsRef.current !== null) {
+      const remaining = itsMeRemainingMsRef.current;
+      itsMeRemainingMsRef.current = null;
+      if (remaining > 0 && stateRef.current.gameState === 'PLAYING') {
+        itsMeEndsAtRef.current = Date.now() + remaining;
+        itsMeTimerRef.current = window.setTimeout(() => {
+          itsMeTimerRef.current = null;
+          itsMeEndsAtRef.current = null;
+          itsMeActiveRef.current = false;
+          soundEngine.stopItsMeSound();
+          setItsMeActive(false);
+        }, remaining);
+      } else {
+        stopItsMe();
+      }
+    }
+
+    // Resume Night 1/2 Funtime Armed timers if paused mid-flight
+    const ft = night1FuntimeTimersRef.current;
+    const now = Date.now();
+    if (ft.glitchRemainingMs !== null) {
+      const remaining = ft.glitchRemainingMs;
+      ft.glitchRemainingMs = null;
+      if (remaining > 0 && stateRef.current.gameState === 'PLAYING') {
+        ft.glitchEndsAt = now + remaining;
+        ft.glitchStartId = window.setTimeout(() => {
+          ft.glitchStartId = null;
+          ft.glitchEndsAt = null;
+          if (
+            stateRef.current.gameState !== 'PLAYING' ||
+            intermissionActiveRef.current ||
+            (stateRef.current.selectedNight !== 1 && stateRef.current.selectedNight !== 2)
+          ) {
+            return;
+          }
+          ft.inGlitchPhase = true;
+          soundEngine.stopFuntimeTheme();
+          soundEngine.playGlitchSfx();
+          updateNight1FuntimeGlitchBars();
+          ft.frameIntervalId = window.setInterval(updateNight1FuntimeGlitchBars, 45);
+        }, remaining);
+      } else if (stateRef.current.gameState === 'PLAYING') {
+        ft.inGlitchPhase = true;
+        soundEngine.stopFuntimeTheme();
+        soundEngine.playGlitchSfx();
+        updateNight1FuntimeGlitchBars();
+        ft.frameIntervalId = window.setInterval(updateNight1FuntimeGlitchBars, 45);
+      }
+    } else if (ft.inGlitchPhase && ft.endRemainingMs !== null && ft.endRemainingMs > 0) {
+      if (stateRef.current.gameState === 'PLAYING') {
+        ft.frameIntervalId = window.setInterval(updateNight1FuntimeGlitchBars, 45);
+      }
+    }
+
+    if (ft.endRemainingMs !== null) {
+      const remaining = ft.endRemainingMs;
+      ft.endRemainingMs = null;
+      if (remaining > 0 && stateRef.current.gameState === 'PLAYING') {
+        ft.endEndsAt = now + remaining;
+        ft.endId = window.setTimeout(() => {
+          stopNight1FuntimeArmed(false);
+        }, remaining);
+      } else {
+        stopNight1FuntimeArmed(false);
+      }
+    }
+  }, [stopItsMe, stopNight1FuntimeArmed, updateNight1FuntimeGlitchBars]);
 
   const triggerJumpscare = useCallback((who: JumpscareId, _reasonText: string) => {
     const fromPowerOut = stateRef.current.gameState === 'POWER_OUT';
+    intermissionActiveRef.current = false;
+    setIntermissionActive(false);
     stopNight1FuntimeArmed(true);
     stopItsMe();
     soundEngine.stopAmbience();
@@ -824,6 +1011,8 @@ export default function App() {
       setNightCallPlaying(false);
       setNightCallMuted(false);
 
+      intermissionActiveRef.current = false;
+      setIntermissionActive(false);
       stopNight1FuntimeArmed(true);
       stopItsMe();
       soundEngine.stopAmbience();
@@ -914,6 +1103,8 @@ export default function App() {
     setNightCallPlaying(false);
     setNightCallMuted(false);
 
+    intermissionActiveRef.current = false;
+    setIntermissionActive(false);
     stopNight1FuntimeArmed(true);
     stopItsMe();
     soundEngine.stopAmbience();
@@ -970,6 +1161,8 @@ export default function App() {
   }, [resetCctvStatic, startCustomNight, stopItsMe, stopNight1FuntimeArmed]);
 
   const exitToMenu = useCallback(() => {
+    intermissionActiveRef.current = false;
+    setIntermissionActive(false);
     stopNight1FuntimeArmed(true);
     stopItsMe();
     soundEngine.stopAmbience();
@@ -1012,6 +1205,8 @@ export default function App() {
   }, [resetCctvStatic, savedNight, stopNight1FuntimeArmed]);
 
   const completeNight = useCallback((completedNight: number) => {
+    intermissionActiveRef.current = false;
+    setIntermissionActive(false);
     stopNight1FuntimeArmed(true);
     stopItsMe();
     soundEngine.stopAmbience();
@@ -1072,14 +1267,14 @@ export default function App() {
   }, [resetCctvStatic, stopItsMe, stopNight1FuntimeArmed]);
 
   const handleMuteCall = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     soundEngine.setCallMuted(true);
     setNightCallMuted(true);
   }, []);
 
   const handleSkipNight = useCallback(() => {
     const { gameState: curState, selectedNight: curNight } = stateRef.current;
-    if (curState !== 'PLAYING' || curNight < 1 || curNight > 5) return;
+    if (curState !== 'PLAYING' || intermissionActiveRef.current || curNight < 1 || curNight > 5) return;
     soundEngine.playCameraSwitch();
     setBeatenNights((prev) => {
       if (prev.has(curNight)) return prev;
@@ -1092,7 +1287,7 @@ export default function App() {
   }, [startNight]);
 
   const triggerPowerOut = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     stopNight1FuntimeArmed(true);
     stopItsMe();
     soundEngine.stopAmbience();
@@ -1139,7 +1334,7 @@ export default function App() {
       (snap.selectedNight === 7 &&
         snap.customNightMode === 'classic' &&
         snap.customClassicLevels.funtime_ng > 0);
-    if (snap.gameState !== 'PLAYING' || !funtimeEnabled) return;
+    if (snap.gameState !== 'PLAYING' || intermissionActiveRef.current || !funtimeEnabled) return;
     if (funtimeAttackRef.current.phase === 'ATTACKING') return;
 
     const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
@@ -1165,7 +1360,7 @@ export default function App() {
   }, [startCctvStatic]);
 
   const handleToggleFan = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     setFanOn((prev) => {
       const next = !prev;
       soundEngine.setFanEnabled(next);
@@ -1174,7 +1369,7 @@ export default function App() {
   }, []);
 
   const handleToggleLeftDoor = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     if (stateRef.current.doorsJammed) {
       soundEngine.playDoorError();
       return;
@@ -1209,7 +1404,7 @@ export default function App() {
   }, [triggerJumpscare]);
 
   const handleToggleRightDoor = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     if (stateRef.current.doorsJammed) {
       soundEngine.playDoorError();
       return;
@@ -1244,7 +1439,11 @@ export default function App() {
   }, [triggerJumpscare]);
 
   const handleToggleLeftLight = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING' || stateRef.current.cameraOpen) return;
+    if (
+      stateRef.current.gameState !== 'PLAYING' ||
+      intermissionActiveRef.current ||
+      stateRef.current.cameraOpen
+    ) return;
     if (stateRef.current.doorsJammed) {
       soundEngine.playDoorError();
       return;
@@ -1273,7 +1472,11 @@ export default function App() {
   }, []);
 
   const handleToggleRightLight = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING' || stateRef.current.cameraOpen) return;
+    if (
+      stateRef.current.gameState !== 'PLAYING' ||
+      intermissionActiveRef.current ||
+      stateRef.current.cameraOpen
+    ) return;
     if (stateRef.current.doorsJammed) {
       soundEngine.playDoorError();
       return;
@@ -1302,7 +1505,7 @@ export default function App() {
   }, []);
 
   const handleToggleCamera = useCallback(() => {
-    if (stateRef.current.gameState !== 'PLAYING') return;
+    if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
     const next = !stateRef.current.cameraOpen;
     if (next && stateRef.current.whiteTaiActive) {
       soundEngine.playDoorError();
@@ -1416,6 +1619,7 @@ export default function App() {
   const handleCollectGoldenWynceSlip = useCallback(() => {
     if (
       stateRef.current.gameState !== 'PLAYING' ||
+      intermissionActiveRef.current ||
       !stateRef.current.goldenWynceActive
     ) {
       return;
@@ -1428,7 +1632,11 @@ export default function App() {
   }, []);
 
   const handleSelectCamera = useCallback((camId: CameraId) => {
-    if (stateRef.current.gameState !== 'PLAYING' || !stateRef.current.cameraOpen) return;
+    if (
+      stateRef.current.gameState !== 'PLAYING' ||
+      intermissionActiveRef.current ||
+      !stateRef.current.cameraOpen
+    ) return;
     if (camId === 'CAM_9' && !stateRef.current.cam9UnlockedThisFlip) return;
     soundEngine.playCameraSwitch();
     cheongStareRef.current = 0;
@@ -1494,6 +1702,7 @@ export default function App() {
 
     soundEngine.preloadRandomAmbience();
     const intervalId = window.setInterval(() => {
+      if (intermissionActiveRef.current) return;
       const snap = stateRef.current;
       if (snap.gameState !== 'PLAYING') return;
       if (snap.selectedNight < 1 || snap.selectedNight > 7) return;
@@ -1523,6 +1732,7 @@ export default function App() {
 
     soundEngine.preloadItsMeSound();
     const intervalId = window.setInterval(() => {
+      if (intermissionActiveRef.current) return;
       rollItsMeChance();
     }, 30000);
 
@@ -1538,6 +1748,7 @@ export default function App() {
     soundEngine.preloadGameOverBreathing();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (intermissionActiveRef.current) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -1619,7 +1830,7 @@ export default function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (stateRef.current.gameState !== 'PLAYING') return;
+      if (stateRef.current.gameState !== 'PLAYING' || intermissionActiveRef.current) return;
       if (
         isNight6EngineActive(stateRef.current.selectedNight, stateRef.current.customNightMode)
       ) {
@@ -1666,6 +1877,7 @@ export default function App() {
     if (gameState !== 'PLAYING' && gameState !== 'POWER_OUT') return;
 
     const intervalId = window.setInterval(() => {
+      if (intermissionActiveRef.current) return;
       const dt = 0.1;
       const snap = stateRef.current;
       const customClassic =
@@ -2456,9 +2668,10 @@ export default function App() {
           </div>
         )}
 
-        {/* Top-Left Utility Buttons (Skip Night on N1-5, Mute Call on repeat N1-4) */}
+        {/* Top-Left Utility Buttons (Skip Night & 001 Cutscene on N1-5, Mute Call on repeat N1-4) */}
         {gameState === 'PLAYING' &&
           !isNight6View &&
+          !intermissionActive &&
           selectedNight >= 1 &&
           selectedNight <= 5 &&
           !cameraOpen && (
@@ -2469,6 +2682,13 @@ export default function App() {
                 className="px-3.5 py-1.5 rounded-xs border border-white bg-transparent text-white hover:opacity-80 active:scale-95 font-display tracking-wider text-base transition-all cursor-pointer"
               >
                 Skip Night
+              </button>
+              <button
+                type="button"
+                onClick={handleStartIntermission}
+                className="px-3.5 py-1.5 rounded-xs border border-white bg-transparent text-white hover:opacity-80 active:scale-95 font-display tracking-wider text-base transition-all cursor-pointer"
+              >
+                001 Cutscene
               </button>
               {selectedNight <= 4 &&
                 isRepeatNightPlay &&
@@ -2552,6 +2772,9 @@ export default function App() {
         }}
       >
         {stageContent}
+        {intermissionActive && (
+          <ZeroZeroOneIntermission onComplete={handleCompleteIntermission} />
+        )}
         {forFunPhase > 0 && (
           <div className="absolute inset-0 z-[110] bg-black pointer-events-auto overflow-hidden">
             <img

@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react';
-import type { AnimatronicId, JumpscareId } from '../types/game';
-import type { Night6ThreatId, Night6ThreatNode } from '../night6/types';
+import type { AnimatronicId, CameraId, JumpscareId, LocationId } from '../types/game';
+import type {
+  Night6CameraId,
+  Night6KeeleState,
+  Night6ThreatId,
+  Night6ThreatNode,
+} from '../night6/types';
 
 export type ReplayBucket = 'night1_5' | 'night6' | 'cam8';
 
 export const REPLAY_MAX_FRAMES_PER_BUCKET = 180;
 export const REPLAY_MAX_DURATION_MS = 90_000;
 export const REPLAY_CAPTURE_INTERVAL_MS = 250;
+
+export interface Night15AnimatronicSnapshot {
+  id: AnimatronicId;
+  location: LocationId;
+  heatStage?: 0 | 1 | 2 | 3 | 4;
+}
 
 export interface Night15ReplayFrame {
   t: number; // ms timestamp (performance.now or Date.now)
@@ -18,6 +29,11 @@ export interface Night15ReplayFrame {
   fanOn: boolean;
   powerOut: boolean;
   cameraOpen: boolean;
+  activeCamera: CameraId;
+  animatronics: Night15AnimatronicSnapshot[];
+  cheongCamera: CameraId | null;
+  showFuntimeNg: boolean;
+  showCam9: boolean;
   leftDoorAnimatronic: AnimatronicId | null;
   rightDoorAnimatronic: AnimatronicId | null;
   goldenWynceActive: boolean;
@@ -32,14 +48,24 @@ export interface Night6HallThreatSnapshot {
   node: Extract<Night6ThreatNode, 'HALL_FAR' | 'HALL_MID' | 'HALL_NEAR'>;
 }
 
+export interface Night6CamThreatSnapshot {
+  id: Night6ThreatId;
+  node: Night6CameraId;
+}
+
 export interface Night6ReplayFrame {
   t: number;
   pan: number;
   flashGlow: number; // 0..1
   cameraOpen: boolean;
-  activeCamera: string;
+  activeCamera: Night6CameraId;
   hourLabel: string;
   hallThreats: Night6HallThreatSnapshot[];
+  camThreats: Night6CamThreatSnapshot[];
+  keele: Pick<Night6KeeleState, 'phase' | 'room' | 'frame'>;
+  cheongVisibleInCam: boolean;
+  phoneRinging: boolean;
+  shadowWynceVariant: 0 | 1 | null;
   shadowWynceSeenInHall: boolean;
 }
 

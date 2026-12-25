@@ -99,14 +99,15 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     subtleMark: (
       <text
         x="148"
-        y="50"
+        y="51"
         textAnchor="end"
         fill="#334155"
-        opacity="0.58"
-        fontFamily="'Courier New', monospace"
-        fontSize="8.5"
-        fontWeight="900"
-        letterSpacing="0.8"
+        opacity="0.62"
+        fontFamily="'Tiny5', 'VT323', monospace"
+        fontSize="11"
+        fontWeight="400"
+        letterSpacing="0.4"
+        style={{ fontVariantNumeric: 'slashed-zero' }}
         transform="rotate(-7 140 50)"
       >
         001
@@ -149,14 +150,15 @@ const AXCEL_POSTERS: AxcelPoster[] = [
       <g transform="rotate(-2.2 82 157)">
         <text
           x="82"
-          y="157"
+          y="156"
           textAnchor="middle"
           fill="#991b1b"
-          opacity="0.82"
-          fontFamily="'Courier New', monospace"
-          fontSize="8.6"
-          fontWeight="900"
-          letterSpacing="0.4"
+          opacity="0.84"
+          fontFamily="'Tiny5', 'VT323', monospace"
+          fontSize="9.6"
+          fontWeight="400"
+          letterSpacing="0.1"
+          style={{ fontVariantNumeric: 'slashed-zero' }}
         >
           GOLDEN WYNCE IS COMING
         </text>
@@ -186,14 +188,15 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     variant: 'axcel_rules',
     subtleMark: (
       <text
-        x="24"
+        x="20"
         y="148"
         fill="#7f1d1d"
-        opacity="0.78"
-        fontFamily="'Courier New', monospace"
-        fontSize="9.5"
-        fontWeight="900"
-        letterSpacing="0.7"
+        opacity="0.8"
+        fontFamily="'Tiny5', 'VT323', monospace"
+        fontSize="11.5"
+        fontWeight="400"
+        letterSpacing="0.3"
+        style={{ fontVariantNumeric: 'slashed-zero' }}
         transform="rotate(-1.8 68 148)"
       >
         001 WAS HERE
@@ -226,11 +229,12 @@ const AXCEL_POSTERS: AxcelPoster[] = [
         x="16"
         y="156"
         fill="#334155"
-        opacity="0.6"
-        fontFamily="'Courier New', monospace"
-        fontSize="8"
-        fontWeight="800"
-        letterSpacing="0.9"
+        opacity="0.64"
+        fontFamily="'Tiny5', 'VT323', monospace"
+        fontSize="10.5"
+        fontWeight="400"
+        letterSpacing="0.3"
+        style={{ fontVariantNumeric: 'slashed-zero' }}
         transform="rotate(2.4 34 156)"
       >
         17BP001
@@ -254,11 +258,12 @@ const AXCEL_POSTERS: AxcelPoster[] = [
           y="156"
           textAnchor="middle"
           fill="#7f1d1d"
-          opacity="0.74"
-          fontFamily="'Courier New', monospace"
-          fontSize="8.4"
-          fontWeight="900"
-          letterSpacing="0.9"
+          opacity="0.78"
+          fontFamily="'Tiny5', 'VT323', monospace"
+          fontSize="10.5"
+          fontWeight="400"
+          letterSpacing="0.25"
+          style={{ fontVariantNumeric: 'slashed-zero' }}
           transform="rotate(-2.5 81 156)"
         >
           001 // IT&apos;S HIM
@@ -408,16 +413,45 @@ function renderPosterArt(variant: PosterVariant): React.ReactNode {
     case 'axcel_rules':
       return (
         <g>
-          <text x="81" y="72" textAnchor="middle" fill="#dc2626" fontSize="13" fontWeight="900">
+          <text
+            x="81"
+            y="71"
+            textAnchor="middle"
+            fill="#dc2626"
+            fontFamily="'Tiny5', 'VT323', monospace"
+            fontSize="15"
+            fontWeight="400"
+          >
             NIGHT RULES
           </text>
-          <text x="24" y="94" fill="#111827" fontSize="10.5" fontWeight="800">
+          <text
+            x="18"
+            y="92"
+            fill="#111827"
+            fontFamily="'Tiny5', 'VT323', monospace"
+            fontSize="12"
+            fontWeight="400"
+          >
             1. CHECK DOORS
           </text>
-          <text x="24" y="110" fill="#111827" fontSize="10.5" fontWeight="800">
+          <text
+            x="18"
+            y="109"
+            fill="#111827"
+            fontFamily="'Tiny5', 'VT323', monospace"
+            fontSize="12"
+            fontWeight="400"
+          >
             2. WATCH CAMS
           </text>
-          <text x="24" y="126" fill="#111827" fontSize="10.5" fontWeight="800">
+          <text
+            x="18"
+            y="126"
+            fill="#111827"
+            fontFamily="'Tiny5', 'VT323', monospace"
+            fontSize="12"
+            fontWeight="400"
+          >
             3. STAY ALIVE
           </text>
           <path d="M120 112 L134 126 M134 112 L120 126" stroke="#dc2626" strokeWidth="3" />
@@ -867,20 +901,22 @@ export const Night3CutsceneScreen: React.FC<Night3CutsceneScreenProps> = ({
                 y="21"
                 textAnchor="middle"
                 fill="#1e3a8a"
-                fontSize="11.5"
-                fontWeight="900"
-                letterSpacing="0.5"
+                fontFamily="'Tiny5', 'VT323', monospace"
+                fontSize="13"
+                fontWeight="400"
+                letterSpacing="0.2"
               >
                 {poster.topTitle}
               </text>
               <text
                 x={poster.w / 2}
-                y="37"
+                y="38"
                 textAnchor="middle"
                 fill="#15803d"
-                fontSize="14.5"
-                fontWeight="900"
-                letterSpacing="0.8"
+                fontFamily="'Tiny5', 'VT323', monospace"
+                fontSize="16.5"
+                fontWeight="400"
+                letterSpacing="0.5"
               >
                 NEW
               </text>
@@ -894,8 +930,9 @@ export const Night3CutsceneScreen: React.FC<Night3CutsceneScreenProps> = ({
                 y={poster.h - 14}
                 textAnchor="middle"
                 fill="#4c1d95"
-                fontSize="12.5"
-                fontWeight="800"
+                fontFamily="'Tiny5', 'VT323', monospace"
+                fontSize="14.5"
+                fontWeight="400"
               >
                 {poster.bottomTitle}
               </text>

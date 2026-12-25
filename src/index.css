@@ -46,6 +46,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.font-fnaf {
+  font-family: 'Tiny5', 'VT323', monospace;
+  font-variant-numeric: slashed-zero;
+  font-smooth: never;
+  -webkit-font-smoothing: none;
+}
+
 @keyframes fanSpin {
   from {
     transform: rotate(0deg);

@@ -770,7 +770,7 @@ export const GoldenWynceWarningScreen: React.FC<GoldenWynceWarningScreenProps> =
   return (
     <div className="absolute -inset-[2px] z-50 bg-white flex items-center justify-center overflow-hidden select-none px-6">
       <h2
-        className={`font-display font-bold uppercase tracking-widest text-center leading-tight text-amber-500 text-[102px] transition-opacity duration-500 [text-shadow:0_2px_0_#92400e,0_6px_18px_rgba(217,119,6,0.4)] ${
+        className={`font-fnaf uppercase tracking-widest text-center leading-tight text-amber-500 text-[78px] transition-opacity duration-500 [text-shadow:0_2px_0_#92400e,0_6px_18px_rgba(217,119,6,0.4)] ${
           showText ? 'opacity-100' : 'opacity-0'
         }`}
       >

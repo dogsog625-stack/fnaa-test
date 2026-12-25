@@ -5,7 +5,14 @@ import {
   DEFAULT_CURVE_STRENGTH,
   DEFAULT_HORIZONTAL_FOV,
 } from '../data/cameras';
-import { SHADOW_WYNCE_HALL_SRC, type Night6ThreatId } from '../night6/types';
+import { Night6CameraRoomScene } from '../night6/Night6CameraRoomScene';
+import {
+  SHADOW_WYNCE_HALL_SRC,
+  WITHERED_CHEONG_CAM_SRC,
+  type Night6KeeleState,
+  type Night6ThreatId,
+  type Night6ThreatState,
+} from '../night6/types';
 import {
   gameplayReplayStore,
   REPLAY_CAPTURE_INTERVAL_MS,
@@ -13,9 +20,13 @@ import {
   type Night15ReplayFrame,
   type Night6ReplayFrame,
 } from '../replay/gameplayReplayStore';
-import type { AnimatronicState } from '../types/game';
+import type { AnimatronicId, AnimatronicState } from '../types/game';
 import { CameraRoomScene } from './CameraRoomScene';
 import { CylindricalStage } from './CylindricalStage';
+import {
+  MonitorFlipOverlay,
+  useMonitorFlipTransition,
+} from './MonitorFlipTransition';
 import { OfficeView } from './OfficeView';
 
 const SECRET_ENDING_AUDIO_SRC =
@@ -513,6 +524,258 @@ const NeutralLivingRoomTvMonitor: React.FC<NeutralLivingRoomTvMonitorProps> = ({
   );
 };
 
+const ANIMATRONIC_BASE_META: Record<
+  AnimatronicId,
+  Pick<AnimatronicState, 'name' | 'role' | 'doorSide'>
+> = {
+  mr_wynce: { name: 'Mr. Wynce', role: 'Principal', doorSide: 'left' },
+  mr_tai: { name: 'Mr. Tai', role: 'Math Teacher', doorSide: 'right' },
+  mr_ng: { name: 'Mr. Ng', role: 'Science Teacher', doorSide: 'left' },
+  keele: { name: 'Mr. Keele', role: 'Discipline Master', doorSide: 'right' },
+};
+
+const NIGHT6_THREAT_NAMES: Record<Night6ThreatId, string> = {
+  mr_wynce: 'Withered Wynce',
+  mr_ng: 'Withered Ng',
+  mr_tai: 'Withered Tai',
+};
+
+function useCctvPanSweep(active: boolean): number {
+  const [camSweep, setCamSweep] = useState(0);
+
+  useEffect(() => {
+    if (!active) return;
+    let rafId = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = (now - start) / 1000;
+      const raw = Math.sin(t * 0.55);
+      const shaped = Math.max(-1, Math.min(1, raw * 1.15));
+      setCamSweep(shaped);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [active]);
+
+  return -((camSweep + 1) / 2) * 15.25;
+}
+
+const KeeleMoveStaticBurst: React.FC<{ active: boolean }> = ({ active }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const imgData = ctx.createImageData(w, h);
+    let seed = (Math.floor(Math.random() * 0xffffffff) || 0x45d9f3b) >>> 0;
+
+    const draw = () => {
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        const v = 100 + ((seed >>> 24) & 155);
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      const ty = (seed >>> 10) % h;
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.fillRect(0, ty, w, 4);
+      ctx.fillStyle = 'rgba(200,220,235,0.5)';
+      ctx.fillRect(0, (ty + 22) % h, w, 2);
+    };
+
+    draw();
+    const id = window.setInterval(draw, 32);
+    return () => window.clearInterval(id);
+  }, [active]);
+
+  if (!active) return null;
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        width={128}
+        height={72}
+        className="w-full h-full opacity-85"
+        style={{ imageRendering: 'pixelated' }}
+      />
+    </div>
+  );
+};
+
+interface N15CameraFeedOnlySceneProps {
+  frame: Night15ReplayFrame;
+}
+
+const N15CameraFeedOnlyScene: React.FC<N15CameraFeedOnlySceneProps> = ({ frame }) => {
+  const camTranslatePercent = useCctvPanSweep(true);
+  const isCam9 = frame.activeCamera === 'CAM_9';
+
+  const presentAnimatronics: AnimatronicState[] = useMemo(() => {
+    const snaps = frame.animatronics ?? [];
+    return snaps
+      .filter((a) => a.location === frame.activeCamera)
+      .map((a) => {
+        const meta = ANIMATRONIC_BASE_META[a.id];
+        return {
+          id: a.id,
+          name: meta.name,
+          role: meta.role,
+          location: a.location,
+          baseLevel: 10,
+          doorSide: meta.doorSide,
+          doorPatience: 5,
+          spottedAtDoor: false,
+          heatStage: a.heatStage,
+        };
+      });
+  }, [frame.activeCamera, frame.animatronics]);
+
+  return (
+    <div className="relative w-full h-full bg-black overflow-hidden pointer-events-none select-none">
+      <CylindricalStage
+        curveStrength={DEFAULT_CURVE_STRENGTH}
+        horizontalFov={DEFAULT_HORIZONTAL_FOV}
+        interactive={false}
+      >
+        <div
+          className="relative -top-[2px] h-[calc(100%+4px)] will-change-transform"
+          style={{
+            left: '-2px',
+            width: 'calc(118% + 6px)',
+            transform: `translate3d(${camTranslatePercent}%, 0, 0)`,
+          }}
+        >
+          <CameraRoomScene
+            cameraId={frame.activeCamera}
+            animatronics={presentAnimatronics}
+            showCheong={frame.cheongCamera === frame.activeCamera}
+            showFuntimeNg={frame.showFuntimeNg}
+            night={frame.night}
+          />
+        </div>
+      </CylindricalStage>
+
+      {!isCam9 && (
+        <>
+          <div className="absolute -inset-[2px] pointer-events-none opacity-45">
+            <span className="absolute top-[12%] right-[14%] w-2.5 h-3.5 rounded-full bg-cyan-100/20 border border-cyan-100/30" />
+            <span className="absolute top-[18%] right-[11%] w-1.5 h-2 rounded-full bg-cyan-100/20 border border-cyan-100/25" />
+            <span className="absolute bottom-[28%] left-[9%] w-2 h-3 rounded-full bg-cyan-100/20 border border-cyan-100/25" />
+          </div>
+          <div className="absolute -inset-[2px] bg-emerald-950/15 pointer-events-none" />
+          <div
+            className="absolute -inset-[2px] pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(ellipse 76% 74% at 50% 50%, transparent 40%, rgba(2, 6, 9, 0.48) 74%, rgba(0, 0, 0, 0.88) 100%)',
+            }}
+          />
+        </>
+      )}
+      <div className="crt-scanlines absolute -inset-[2px] pointer-events-none" />
+    </div>
+  );
+};
+
+interface Night6CameraFeedOnlySceneProps {
+  frame: Night6ReplayFrame;
+}
+
+const Night6CameraFeedOnlyScene: React.FC<Night6CameraFeedOnlySceneProps> = ({ frame }) => {
+  const camTranslatePercent = useCctvPanSweep(!frame.cheongVisibleInCam);
+
+  const presentThreats: Night6ThreatState[] = useMemo(() => {
+    const snaps = frame.camThreats ?? [];
+    return snaps
+      .filter((t) => t.node === frame.activeCamera)
+      .map((t) => ({
+        id: t.id,
+        name: NIGHT6_THREAT_NAMES[t.id],
+        node: t.node,
+        aggression: 10,
+        patrolTimer: 0,
+        breachTimer: 0,
+        stunTimer: 0,
+      }));
+  }, [frame.activeCamera, frame.camThreats]);
+
+  const keeleState: Night6KeeleState = useMemo(
+    () => ({
+      phase: frame.keele?.phase ?? 'IDLE',
+      room: frame.keele?.room ?? null,
+      spawnTimer: 0,
+      bangTimer: 0,
+      animTimer: 0,
+      frame: frame.keele?.frame ?? 0,
+      lastBangIndex: -1,
+      repelDelayTimer: 0,
+      fleeTimer: 0,
+      ventAttackTimer: 0,
+    }),
+    [frame.keele]
+  );
+
+  return (
+    <div className="relative w-full h-full bg-black overflow-hidden pointer-events-none select-none">
+      {frame.cheongVisibleInCam ? (
+        <img
+          src={WITHERED_CHEONG_CAM_SRC}
+          alt="Withered Cheong"
+          draggable={false}
+          className="w-full h-full object-fill pointer-events-none select-none"
+        />
+      ) : (
+        <CylindricalStage
+          curveStrength={DEFAULT_CURVE_STRENGTH}
+          horizontalFov={DEFAULT_HORIZONTAL_FOV}
+          interactive={false}
+        >
+          <div
+            className="relative -top-[2px] h-[calc(100%+4px)] will-change-transform"
+            style={{
+              left: '-2px',
+              width: 'calc(118% + 6px)',
+              transform: `translate3d(${camTranslatePercent}%, 0, 0)`,
+              filter: 'saturate(0.25) contrast(1.14) brightness(1.16)',
+            }}
+          >
+            <Night6CameraRoomScene
+              cameraId={frame.activeCamera}
+              threats={presentThreats}
+              keele={keeleState}
+              phoneRinging={frame.phoneRinging ?? false}
+              shadowWynceVariant={frame.shadowWynceVariant ?? null}
+            />
+          </div>
+        </CylindricalStage>
+      )}
+      <div className="absolute -inset-[2px] bg-emerald-950/12 pointer-events-none" />
+      <div
+        className="absolute -inset-[2px] pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(ellipse 76% 74% at 50% 50%, transparent 40%, rgba(2, 6, 9, 0.48) 74%, rgba(0, 0, 0, 0.88) 100%)',
+        }}
+      />
+      <div className="crt-scanlines absolute -inset-[2px] pointer-events-none" />
+    </div>
+  );
+};
+
 interface Night6OfficeMonitorSceneProps {
   frame: Night6ReplayFrame | null;
 }
@@ -526,8 +789,8 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
   const hallMidThreats = threats.filter((t) => t.node === 'HALL_MID');
   const hallNearThreats = threats.filter((t) => t.node === 'HALL_NEAR');
   const showShadowWynce = frame?.shadowWynceSeenInHall ?? false;
-  // Keep hallway dimly recognizable on static/idle monitor feeds, lifting brightly on [Z] flash
-  const darknessOpacity = Math.max(0.05, 0.44 - flashGlow * 0.39);
+  // Match Night6HellView exact darkness mask: hallway stays dark until [Z] flash lifts it
+  const darknessOpacity = Math.max(0.05, 1 - flashGlow * 0.94);
 
   return (
     <div className="relative w-full h-full bg-black overflow-hidden pointer-events-none select-none">
@@ -542,7 +805,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
             left: '-2px',
             width: 'calc(139% + 6px)',
             transform: `translate3d(${translatePercent}%, 0, 0)`,
-            filter: 'saturate(0.32) contrast(1.1)',
+            filter: 'saturate(0.24) contrast(1.08)',
           }}
         >
           {/* Base Concrete Basement Walls & Cinderblock Texture */}
@@ -550,7 +813,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
             className="absolute -inset-[2px]"
             style={{
               background:
-                'radial-gradient(ellipse 46% 52% at 50% 35%, #28313b 0%, #161c23 48%, #080b10 100%)',
+                'radial-gradient(ellipse 46% 52% at 50% 35%, #232a32 0%, #14191f 48%, #07090d 100%)',
             }}
           >
             <div
@@ -586,7 +849,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
               className="absolute inset-0"
               style={{
                 background:
-                  'radial-gradient(ellipse 80% 70% at 65% 48%, rgba(148, 163, 184, 0.14) 0%, rgba(15, 23, 42, 0.4) 55%, rgba(2, 3, 5, 0.9) 100%)',
+                  'radial-gradient(ellipse 80% 70% at 65% 48%, rgba(148, 163, 184, 0.12) 0%, rgba(15, 23, 42, 0.4) 55%, rgba(2, 3, 5, 0.9) 100%)',
               }}
             />
             <div
@@ -599,7 +862,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
               className="absolute inset-0"
               style={{
                 background:
-                  'radial-gradient(ellipse 80% 70% at 35% 48%, rgba(148, 163, 184, 0.14) 0%, rgba(15, 23, 42, 0.4) 55%, rgba(2, 3, 5, 0.9) 100%)',
+                  'radial-gradient(ellipse 80% 70% at 35% 48%, rgba(148, 163, 184, 0.12) 0%, rgba(15, 23, 42, 0.4) 55%, rgba(2, 3, 5, 0.9) 100%)',
               }}
             />
             <div
@@ -616,7 +879,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                 alt="Night 6 Archive Office"
                 draggable={false}
                 className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] object-fill select-none"
-                style={{ filter: 'brightness(1.42) contrast(1.12)' }}
+                style={{ filter: 'brightness(1.32) contrast(1.12)' }}
               />
 
               {/* Broomstick & Janitor Bucket */}
@@ -649,7 +912,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                     style={{
                       left: `${leftPct}%`,
                       bottom: isWynceBehindPillar ? '35%' : '34%',
-                      filter: 'brightness(0.55) contrast(1.36) saturate(0.72)',
+                      filter: 'brightness(0.42) contrast(1.42) saturate(0.68)',
                     }}
                   />
                 );
@@ -663,7 +926,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                 draggable={false}
                 className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] object-fill select-none z-[15]"
                 style={{
-                  filter: 'brightness(1.42) contrast(1.12)',
+                  filter: 'brightness(1.32) contrast(1.12)',
                   clipPath: 'polygon(34.5% 15.0%, 39.3% 15.0%, 39.4% 65.4%, 34.6% 65.4%)',
                 }}
               />
@@ -674,7 +937,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                 draggable={false}
                 className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] object-fill select-none z-[15]"
                 style={{
-                  filter: 'brightness(1.42) contrast(1.12)',
+                  filter: 'brightness(1.32) contrast(1.12)',
                   clipPath:
                     'polygon(62.5% 54.8%, 72.4% 55.2%, 72.4% 70.6%, 69.2% 73.7%, 61.4% 71.0%, 60.7% 66.5%, 60.7% 62.0%, 62.5% 61.4%)',
                 }}
@@ -690,7 +953,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                   className="absolute bottom-[16%] -translate-x-1/2 h-[62%] w-auto max-w-none object-contain z-20"
                   style={{
                     left: `${51 + (idx - (hallMidThreats.length - 1) / 2) * 16}%`,
-                    filter: 'brightness(0.58) contrast(1.36) saturate(0.76)',
+                    filter: 'brightness(0.48) contrast(1.38) saturate(0.74)',
                   }}
                 />
               ))}
@@ -704,7 +967,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                   className="absolute bottom-[-56%] -translate-x-1/2 h-[158%] w-auto max-w-none object-contain z-[29]"
                   style={{
                     left: hallNearThreats.length > 0 ? '36%' : '50%',
-                    filter: 'brightness(0.66) contrast(1.34) saturate(0.82)',
+                    filter: 'brightness(0.58) contrast(1.34) saturate(0.82)',
                   }}
                 />
               )}
@@ -719,17 +982,17 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                   className="absolute bottom-[-56%] -translate-x-1/2 h-[158%] w-auto max-w-none object-contain z-30"
                   style={{
                     left: `${50 + (idx - (hallNearThreats.length - 1) / 2) * 24}%`,
-                    filter: 'brightness(0.62) contrast(1.34) saturate(0.78)',
+                    filter: 'brightness(0.54) contrast(1.34) saturate(0.78)',
                   }}
                 />
               ))}
 
-              {/* Balanced Radial Depth Darkness Mask */}
+              {/* Exact Night6HellView Radial Depth Darkness Mask */}
               <div
                 className="absolute -inset-[2px] z-40"
                 style={{
                   backgroundImage:
-                    'radial-gradient(ellipse 46% 60% at 50% 44%, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.68) 46%, rgba(0,0,0,0.42) 82%, rgba(0,0,0,0.34) 100%)',
+                    'radial-gradient(ellipse 44% 58% at 50% 44%, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.94) 34%, rgba(0, 0, 0, 0.82) 52%, rgba(0, 0, 0, 0.66) 69%, rgba(0, 0, 0, 0.57) 85%, rgba(0, 0, 0, 0.50) 100%)',
                   opacity: darknessOpacity,
                 }}
               />
@@ -740,7 +1003,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                   className="absolute -inset-[2px] z-40"
                   style={{
                     background:
-                      'radial-gradient(ellipse 68% 66% at 50% 46%, rgba(241,245,249,0.34) 0%, rgba(226,232,240,0.12) 45%, transparent 78%)',
+                      'radial-gradient(ellipse 68% 66% at 50% 46%, rgba(241, 245, 249, 0.34) 0%, rgba(226, 232, 240, 0.12) 45%, transparent 78%)',
                     opacity: flashGlow,
                   }}
                 />
@@ -754,7 +1017,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
               className="absolute -top-12 inset-x-[12%] h-28"
               style={{
                 background:
-                  'radial-gradient(ellipse 56% 72% at 50% 78%, rgba(203,213,225,0.28) 0%, rgba(148,163,184,0.1) 48%, transparent 78%)',
+                  'radial-gradient(ellipse 56% 72% at 50% 78%, rgba(203, 213, 225, 0.24) 0%, rgba(148, 163, 184, 0.08) 48%, transparent 78%)',
               }}
             />
             <div
@@ -792,7 +1055,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                 >
                   <div className="flex items-center justify-between px-1 bg-black/50 py-0.5">
                     <span className="w-4 h-4 rounded-full border-2 border-slate-400 bg-stone-950" />
-                    <span className="text-[7px] font-mono text-amber-200/90 tracking-widest">#06</span>
+                    <span className="text-[7px] font-fnaf text-amber-200/90 tracking-widest">#06</span>
                     <span className="w-4 h-4 rounded-full border-2 border-slate-400 bg-stone-950" />
                   </div>
                   <div className="flex gap-1">
@@ -813,7 +1076,7 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
                   <span className="w-24 h-3 border border-stone-950 bg-[#cbb996] -rotate-2 translate-x-2" />
                   <span className="w-26 h-3.5 border border-stone-950 bg-[#9a6024] rotate-1" />
                   <span className="w-28 h-4 border-2 border-stone-950 bg-[#3a414b] px-1.5 flex items-center">
-                    <span className="text-[7px] font-mono font-bold text-slate-200 tracking-wider">
+                    <span className="text-[7px] font-fnaf font-bold text-slate-200 tracking-wider">
                       FILES 011-016
                     </span>
                   </span>
@@ -871,6 +1134,13 @@ const Night6OfficeMonitorScene: React.FC<Night6OfficeMonitorSceneProps> = ({ fra
           </div>
         </div>
       </CylindricalStage>
+      <div
+        className="pointer-events-none absolute -inset-[2px] z-10"
+        style={{
+          background:
+            'radial-gradient(ellipse 78% 72% at 50% 48%, transparent 50%, rgba(2, 4, 7, 0.56) 80%, rgba(0, 0, 0, 0.88) 100%)',
+        }}
+      />
     </div>
   );
 };
@@ -925,6 +1195,33 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
     replayData.cam8.length > 0
       ? replayData.cam8[replayTick % replayData.cam8.length]
       : null;
+
+  const n15MonitorFlip = useMonitorFlipTransition(
+    Boolean(activeN15Frame?.cameraOpen),
+    stage === 'PLAYING'
+  );
+  const n6MonitorFlip = useMonitorFlipTransition(
+    Boolean(activeN6Frame?.cameraOpen),
+    stage === 'PLAYING'
+  );
+
+  // Brief CRT static burst whenever Keele moves (changes heatStage) in CAM 08
+  const prevCam8HeatStageRef = useRef<number | null>(null);
+  const [cam8MoveStatic, setCam8MoveStatic] = useState(false);
+
+  useEffect(() => {
+    if (stage !== 'PLAYING' || !activeCam8Frame) {
+      prevCam8HeatStageRef.current = activeCam8Frame?.heatStage ?? null;
+      return;
+    }
+    const prevStage = prevCam8HeatStageRef.current;
+    prevCam8HeatStageRef.current = activeCam8Frame.heatStage;
+    if (prevStage !== null && prevStage !== activeCam8Frame.heatStage) {
+      setCam8MoveStatic(true);
+      const id = window.setTimeout(() => setCam8MoveStatic(false), 220);
+      return () => window.clearTimeout(id);
+    }
+  }, [activeCam8Frame?.heatStage, stage]);
 
   const cam8Animatronics: AnimatronicState[] = useMemo(() => {
     if (!activeCam8Frame) return KEELE_PREVIEW_ANIMATRONICS;
@@ -1073,7 +1370,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
               soundEngine.playCameraSwitch();
               onReturnToTitle();
             }}
-            className={`px-7 py-3 bg-transparent border border-slate-500/70 hover:border-white text-slate-200 hover:text-white font-display text-2xl tracking-[0.16em] uppercase transition-all duration-700 cursor-pointer focus:outline-none ${
+            className={`px-7 py-3 bg-transparent border border-slate-500/70 hover:border-white text-slate-200 hover:text-white font-fnaf text-2xl tracking-[0.16em] uppercase transition-all duration-700 cursor-pointer focus:outline-none ${
               returnVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
             }`}
           >
@@ -1336,7 +1633,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
             height: '29.5%',
           }}
         >
-          <div className="relative w-full h-full bg-[#040807] flex flex-col justify-between p-2.5 font-mono text-emerald-300/95">
+          <div className="relative w-full h-full bg-[#040807] flex flex-col justify-between p-2.5 font-fnaf text-emerald-300/95">
             <div className="flex items-center justify-between border-b border-emerald-500/25 pb-1 text-[7px] tracking-widest text-emerald-400/70">
               <span>AUTH_GATE</span>
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -1379,7 +1676,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
         >
           <div className="relative w-full h-full bg-[#070a0d] flex flex-col">
             {/* Window Title Bar */}
-            <div className="h-4 bg-[#171c22] border-b border-slate-700/60 px-1.5 flex items-center justify-between text-[7px] font-mono text-slate-200 shrink-0">
+            <div className="h-4 bg-[#171c22] border-b border-slate-700/60 px-1.5 flex items-center justify-between text-[7px] font-fnaf text-slate-200 shrink-0">
               <span className="flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                 CAM 08 — KEELE
@@ -1389,7 +1686,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
 
             {/* Live Keele's Room Feed (unstretched 16:9 frame inside portrait surveillance monitor) */}
             <div className="flex-1 flex flex-col bg-[#06090c] p-1.5 gap-1.5 overflow-hidden">
-              <div className="text-[5.5px] font-mono text-slate-400 flex justify-between border-b border-slate-700/60 pb-0.5">
+              <div className="text-[5.5px] font-fnaf text-slate-400 flex justify-between border-b border-slate-700/60 pb-0.5">
                 <span>NODE: AXCEL-C08</span>
                 <span className="text-emerald-400">SIGNAL 94%</span>
               </div>
@@ -1413,10 +1710,11 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                   />
                 </div>
                 <MonitorStaticOverlay intensity={0.22} />
+                <KeeleMoveStaticBurst active={cam8MoveStatic} />
               </div>
 
               {/* Lower Surveillance Readout Bars */}
-              <div className="flex-1 bg-[#080c10] border border-slate-800/80 p-1 flex flex-col justify-between text-[5px] font-mono text-slate-300/85 overflow-hidden">
+              <div className="flex-1 bg-[#080c10] border border-slate-800/80 p-1 flex flex-col justify-between text-[5px] font-fnaf text-slate-300/85 overflow-hidden">
                 <div className="flex flex-col gap-0.5">
                   <div className="flex justify-between">
                     <span className="text-slate-500">SECTOR</span>
@@ -1444,7 +1742,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
             </div>
 
             {/* Minimal Monitor Status Footer */}
-            <div className="h-4 bg-[#0d1116] border-t border-slate-800 px-1.5 flex items-center justify-between text-[6px] font-mono text-slate-400 shrink-0">
+            <div className="h-4 bg-[#0d1116] border-t border-slate-800 px-1.5 flex items-center justify-between text-[6px] font-fnaf text-slate-400 shrink-0">
               <span>KEELE&apos;S ROOM</span>
               <span>LIVE</span>
             </div>
@@ -1471,7 +1769,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
             }}
           >
             {/* Top Desktop Panel */}
-            <div className="h-[14px] w-full bg-[#120d14]/95 border-b border-black/80 px-2 flex items-center justify-between text-[6px] font-mono text-slate-200 relative z-20">
+            <div className="h-[14px] w-full bg-[#120d14]/95 border-b border-black/80 px-2 flex items-center justify-between text-[6px] font-fnaf text-slate-200 relative z-20">
               <span className="font-bold tracking-wider text-slate-100">BYOD Desktop</span>
               <div className="flex items-center gap-1.5 text-slate-300">
                 <span>17bp001</span>
@@ -1502,15 +1800,15 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                 height: '86%',
               }}
             >
-              <div className="h-[12px] bg-[#2a2730] px-1.5 flex items-center justify-between text-[6px] font-mono text-slate-200 shrink-0">
+              <div className="h-[12px] bg-[#2a2730] px-1.5 flex items-center justify-between text-[6px] font-fnaf text-slate-200 shrink-0">
                 <span>BYOD</span>
                 <span>_ □ ×</span>
               </div>
-              <div className="h-[10px] bg-[#1e1b78] px-1.5 flex items-center justify-between text-[5px] font-mono text-white shrink-0">
+              <div className="h-[10px] bg-[#1e1b78] px-1.5 flex items-center justify-between text-[5px] font-fnaf text-white shrink-0">
                 <span>Active Users 606</span>
                 <span>BBS v8</span>
               </div>
-              <div className="flex-1 px-1.5 py-1 overflow-hidden flex flex-col justify-between gap-[1.5px] text-[5.7px] leading-[1.18] font-mono">
+              <div className="flex-1 px-1.5 py-1 overflow-hidden flex flex-col justify-between gap-[1.5px] text-[5.7px] leading-[1.18] font-fnaf">
                 {BBS_CHAT_LINES.map((line, i) => (
                   <div key={i} className="break-words">
                     <span className={`${BBS_USER_COLORS[line.user] ?? 'text-slate-300'} mr-1`}>
@@ -1526,7 +1824,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="h-[7px] bg-[#1e1b78] text-[4.5px] font-mono text-cyan-200 px-1.5 truncate shrink-0">
+              <div className="h-[7px] bg-[#1e1b78] text-[4.5px] font-fnaf text-cyan-200 px-1.5 truncate shrink-0">
                 23:59:59 UTC · Thu OP-AXCEL
               </div>
             </div>
@@ -1541,14 +1839,14 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                 height: '44%',
               }}
             >
-              <div className="h-[10px] bg-[#2a2730] px-1 flex items-center justify-between text-[5px] font-mono text-slate-200 shrink-0">
+              <div className="h-[10px] bg-[#2a2730] px-1 flex items-center justify-between text-[5px] font-fnaf text-slate-200 shrink-0">
                 <span>Super Tally</span>
                 <span>×</span>
               </div>
-              <div className="h-[9px] bg-[#312e81] px-1 flex items-center text-[4.5px] font-mono text-yellow-200 font-bold tracking-wider shrink-0">
+              <div className="h-[9px] bg-[#312e81] px-1 flex items-center text-[4.5px] font-fnaf text-yellow-200 font-bold tracking-wider shrink-0">
                 FEED STATUS · LIVE
               </div>
-              <div className="flex-1 p-1 flex flex-col gap-[2px] text-[4.8px] font-mono">
+              <div className="flex-1 p-1 flex flex-col gap-[2px] text-[4.8px] font-fnaf">
                 {TALLY_TARGETS.map((row) => (
                   <div key={row.label} className="flex justify-between">
                     <span className="text-yellow-300/90">{row.label}</span>
@@ -1568,11 +1866,11 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                 height: '34%',
               }}
             >
-              <div className="h-[8px] bg-[#1f1c2e] px-1 text-[4.5px] font-mono text-slate-300 flex justify-between">
+              <div className="h-[8px] bg-[#1f1c2e] px-1 text-[4.5px] font-fnaf text-slate-300 flex justify-between">
                 <span>&lt;op board&gt;</span>
                 <span>OP_AXCEL</span>
               </div>
-              <div className="flex-1 p-1 grid grid-cols-2 gap-x-1 gap-y-[2px] text-[4.3px] font-mono leading-tight">
+              <div className="flex-1 p-1 grid grid-cols-2 gap-x-1 gap-y-[2px] text-[4.3px] font-fnaf leading-tight">
                 <div className="text-yellow-300">TIME TO BREACH</div>
                 <div className="text-right text-cyan-200">+230</div>
                 <div className="text-yellow-300">MATIAS ALERT</div>
@@ -1597,15 +1895,15 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
               }}
             >
               {/* Title Bar */}
-              <div className="h-[11px] bg-[#2a2730] px-1.5 flex items-center justify-between text-[5.2px] font-mono text-slate-100 shrink-0">
+              <div className="h-[11px] bg-[#2a2730] px-1.5 flex items-center justify-between text-[5.2px] font-fnaf text-slate-100 shrink-0">
                 <span>Ultra Remote Viewer</span>
                 <span>_ □ ×</span>
               </div>
 
-              {/* Main Feed: Real Night 1-5 Office scaled cleanly inside viewport */}
+              {/* Main Feed: Real Night 1-5 Office or Camera Feed (no map layout) + Monitor Flip Animation */}
               <div className="relative flex-1 bg-black overflow-hidden">
                 <div
-                  className="absolute top-0 left-0 pointer-events-none"
+                  className="absolute top-0 left-0 pointer-events-none overflow-hidden bg-black"
                   style={{
                     width: '1280px',
                     height: '720px',
@@ -1613,36 +1911,45 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                     transform: 'scale(0.175)',
                   }}
                 >
-                  <OfficeView
-                    pan={activeN15Frame?.pan ?? 0}
-                    onPanChange={NOOP}
-                    leftDoorClosed={activeN15Frame?.leftDoorClosed ?? false}
-                    rightDoorClosed={activeN15Frame?.rightDoorClosed ?? false}
-                    leftLightOn={activeN15Frame?.leftLightOn ?? false}
-                    rightLightOn={activeN15Frame?.rightLightOn ?? false}
-                    fanOn={activeN15Frame?.fanOn ?? true}
-                    powerOut={activeN15Frame?.powerOut ?? false}
-                    leftDoorAnimatronic={activeN15Frame?.leftDoorAnimatronic ?? null}
-                    rightDoorAnimatronic={activeN15Frame?.rightDoorAnimatronic ?? null}
-                    onToggleLeftDoor={NOOP}
-                    onToggleRightDoor={NOOP}
-                    onToggleLeftLight={NOOP}
-                    onToggleRightLight={NOOP}
-                    onToggleFan={NOOP}
-                    onPosterHonk={NOOP}
-                    hourLabel={activeN15Frame?.hourLabel ?? '06:00 AM'}
-                    night={activeN15Frame?.night ?? 1}
-                    goldenWynceActive={activeN15Frame?.goldenWynceActive ?? false}
-                    whiteTaiActive={activeN15Frame?.whiteTaiActive ?? false}
-                    funtimeNgArmedActive={activeN15Frame?.funtimeNgArmedActive ?? false}
-                    curveStrength={DEFAULT_CURVE_STRENGTH}
-                    horizontalFov={DEFAULT_HORIZONTAL_FOV}
-                    projectionEnabled={true}
+                  <div className={n15MonitorFlip.showCameraFeed ? 'hidden' : 'relative w-full h-full'}>
+                    <OfficeView
+                      pan={activeN15Frame?.pan ?? 0}
+                      onPanChange={NOOP}
+                      leftDoorClosed={activeN15Frame?.leftDoorClosed ?? false}
+                      rightDoorClosed={activeN15Frame?.rightDoorClosed ?? false}
+                      leftLightOn={activeN15Frame?.leftLightOn ?? false}
+                      rightLightOn={activeN15Frame?.rightLightOn ?? false}
+                      fanOn={activeN15Frame?.fanOn ?? true}
+                      powerOut={activeN15Frame?.powerOut ?? false}
+                      leftDoorAnimatronic={activeN15Frame?.leftDoorAnimatronic ?? null}
+                      rightDoorAnimatronic={activeN15Frame?.rightDoorAnimatronic ?? null}
+                      onToggleLeftDoor={NOOP}
+                      onToggleRightDoor={NOOP}
+                      onToggleLeftLight={NOOP}
+                      onToggleRightLight={NOOP}
+                      onToggleFan={NOOP}
+                      onPosterHonk={NOOP}
+                      hourLabel={activeN15Frame?.hourLabel ?? '06:00 AM'}
+                      night={activeN15Frame?.night ?? 1}
+                      goldenWynceActive={activeN15Frame?.goldenWynceActive ?? false}
+                      whiteTaiActive={activeN15Frame?.whiteTaiActive ?? false}
+                      funtimeNgArmedActive={activeN15Frame?.funtimeNgArmedActive ?? false}
+                      curveStrength={DEFAULT_CURVE_STRENGTH}
+                      horizontalFov={DEFAULT_HORIZONTAL_FOV}
+                      projectionEnabled={!n15MonitorFlip.showCameraFeed}
+                    />
+                  </div>
+                  {n15MonitorFlip.showCameraFeed && activeN15Frame && (
+                    <N15CameraFeedOnlyScene frame={activeN15Frame} />
+                  )}
+                  <MonitorFlipOverlay
+                    phase={n15MonitorFlip.phase}
+                    runId={n15MonitorFlip.runId}
                   />
                 </div>
 
                 {/* Translucent Overlay Stamp matching reference */}
-                <div className="absolute top-1 inset-x-0 text-center text-[6px] font-mono font-bold tracking-[0.22em] text-slate-200/45 pointer-events-none">
+                <div className="absolute top-1 inset-x-0 text-center text-[6px] font-fnaf font-bold tracking-[0.22em] text-slate-200/45 pointer-events-none">
                   {activeN15Frame ? 'REPLAY FEED ACTIVE' : 'REMOTE DESKTOP ENABLED'}
                 </div>
                 <MonitorStaticOverlay intensity={0.2} />
@@ -1653,19 +1960,19 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                 <div className="w-[24px] h-[12px] bg-[#1a2422] border border-slate-600/60 overflow-hidden" />
                 <div className="w-[24px] h-[12px] bg-[#171c22] border border-slate-600/60 overflow-hidden" />
                 <div className="w-[24px] h-[12px] bg-[#2a1f16] border border-slate-600/60 overflow-hidden" />
-                <span className="absolute inset-0 flex items-center justify-center text-[5.2px] font-mono font-bold tracking-[0.18em] text-white/60 pointer-events-none">
+                <span className="absolute inset-0 flex items-center justify-center text-[5.2px] font-fnaf font-bold tracking-[0.18em] text-white/60 pointer-events-none">
                   REMOTE USER: 17BP001
                 </span>
               </div>
 
               {/* White/Red Banner: LIVE BROADCAST TEST SUBJECT #4 */}
-              <div className="h-[12px] bg-black border-y border-white/80 flex items-center justify-center gap-2 text-[6.8px] font-mono font-extrabold tracking-[0.12em] shrink-0">
+              <div className="h-[12px] bg-black border-y border-white/80 flex items-center justify-center gap-2 text-[6.8px] font-fnaf font-extrabold tracking-[0.12em] shrink-0">
                 <span className="text-slate-100">LIVE BROADCAST</span>
                 <span className="text-lime-400">TEST SUBJECT #4</span>
               </div>
 
               {/* Bottom Control Bar */}
-              <div className="h-[22px] bg-[#11131a] px-1.5 py-0.5 flex items-center justify-between gap-1 text-[4.2px] font-mono text-slate-300 shrink-0">
+              <div className="h-[22px] bg-[#11131a] px-1.5 py-0.5 flex items-center justify-between gap-1 text-[4.2px] font-fnaf text-slate-300 shrink-0">
                 <div className="flex flex-col leading-[1.25] min-w-0">
                   <span>Elapsed: {formatElapsed(elapsedSec)}</span>
                   <span className="truncate text-slate-400">video_source=OfficeCamN1</span>
@@ -1699,7 +2006,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
           }}
         >
           <div className="relative w-full h-full bg-[#05070a] flex flex-col">
-            <div className="h-4 bg-[#171c22] border-b border-slate-700/60 px-1.5 flex items-center justify-between text-[7px] font-mono text-slate-200 shrink-0">
+            <div className="h-4 bg-[#171c22] border-b border-slate-700/60 px-1.5 flex items-center justify-between text-[7px] font-fnaf text-slate-200 shrink-0">
               <span className="flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                 ARCHIVE N6
@@ -1710,17 +2017,17 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
             </div>
 
             <div className="flex-1 flex flex-col bg-[#06090c] p-1.5 gap-1.5 overflow-hidden">
-              <div className="text-[5.5px] font-mono text-slate-400 flex justify-between border-b border-slate-700/60 pb-0.5">
+              <div className="text-[5.5px] font-fnaf text-slate-400 flex justify-between border-b border-slate-700/60 pb-0.5">
                 <span>NODE: AXCEL-N6</span>
                 <span className="text-amber-300">
                   {activeN6Frame ? 'REPLAY 91%' : 'SIGNAL 88%'}
                 </span>
               </div>
 
-              {/* Unstretched 16:9 Native-Scaled Night 6 Archive Office Feed */}
+              {/* Unstretched 16:9 Native-Scaled Night 6 Archive Office or Camera Feed (no map layout) + Flip Animation */}
               <div className="relative w-full aspect-video overflow-hidden bg-black border border-slate-700/70 shrink-0">
                 <div
-                  className="absolute top-0 left-0 pointer-events-none"
+                  className="absolute top-0 left-0 pointer-events-none overflow-hidden bg-black"
                   style={{
                     width: '1280px',
                     height: '720px',
@@ -1728,13 +2035,22 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                     transform: 'scale(0.116)',
                   }}
                 >
-                  <Night6OfficeMonitorScene frame={activeN6Frame} />
+                  <div className={n6MonitorFlip.showCameraFeed ? 'hidden' : 'relative w-full h-full'}>
+                    <Night6OfficeMonitorScene frame={activeN6Frame} />
+                  </div>
+                  {n6MonitorFlip.showCameraFeed && activeN6Frame && (
+                    <Night6CameraFeedOnlyScene frame={activeN6Frame} />
+                  )}
+                  <MonitorFlipOverlay
+                    phase={n6MonitorFlip.phase}
+                    runId={n6MonitorFlip.runId}
+                  />
                 </div>
                 <MonitorStaticOverlay intensity={0.2} />
               </div>
 
               {/* Lower Archive Surveillance Readout Bars */}
-              <div className="flex-1 bg-[#080c10] border border-slate-800/80 p-1 flex flex-col justify-between text-[5px] font-mono text-slate-300/85 overflow-hidden">
+              <div className="flex-1 bg-[#080c10] border border-slate-800/80 p-1 flex flex-col justify-between text-[5px] font-fnaf text-slate-300/85 overflow-hidden">
                 <div className="flex flex-col gap-0.5">
                   <div className="flex justify-between">
                     <span className="text-slate-500">SECTOR</span>
@@ -1767,7 +2083,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
               </div>
             </div>
 
-            <div className="h-4 bg-[#0d1116] border-t border-slate-800 px-1.5 flex items-center justify-between text-[6px] font-mono text-slate-400 shrink-0">
+            <div className="h-4 bg-[#0d1116] border-t border-slate-800 px-1.5 flex items-center justify-between text-[6px] font-fnaf text-slate-400 shrink-0">
               <span>{activeN6Frame ? activeN6Frame.hourLabel : 'ARCHIVE OFFICE'}</span>
               <span>{(activeN6Frame?.flashGlow ?? 0) > 0.1 ? '[Z] ON' : '[Z] OFF'}</span>
             </div>
@@ -1786,7 +2102,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
           }}
         >
           <div className="relative w-full h-full bg-[#05070a] flex flex-col">
-            <div className="h-4 bg-[#171c22] border-b border-slate-700/60 px-1.5 flex items-center justify-between text-[7px] font-mono text-slate-200 shrink-0">
+            <div className="h-4 bg-[#171c22] border-b border-slate-700/60 px-1.5 flex items-center justify-between text-[7px] font-fnaf text-slate-200 shrink-0">
               <span className="flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                 FEED 04 — HOME
@@ -1795,7 +2111,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
             </div>
 
             <div className="flex-1 flex flex-col bg-[#06090c] p-1.5 gap-1.5 overflow-hidden">
-              <div className="text-[5.5px] font-mono text-slate-400 flex justify-between border-b border-slate-700/60 pb-0.5">
+              <div className="text-[5.5px] font-fnaf text-slate-400 flex justify-between border-b border-slate-700/60 pb-0.5">
                 <span>NODE: RESIDENCE</span>
                 <span className="text-emerald-400">SIGNAL 92%</span>
               </div>
@@ -1815,7 +2131,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
                 <MonitorStaticOverlay intensity={0.18} />
               </div>
 
-              <div className="flex-1 bg-[#080c10] border border-slate-800/80 p-1 flex flex-col justify-between text-[5px] font-mono text-slate-300/85 overflow-hidden">
+              <div className="flex-1 bg-[#080c10] border border-slate-800/80 p-1 flex flex-col justify-between text-[5px] font-fnaf text-slate-300/85 overflow-hidden">
                 <div className="flex flex-col gap-0.5">
                   <div className="flex justify-between">
                     <span className="text-slate-500">SECTOR</span>
@@ -1842,7 +2158,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
               </div>
             </div>
 
-            <div className="h-4 bg-[#0d1116] border-t border-slate-800 px-1.5 flex items-center justify-between text-[6px] font-mono text-slate-400 shrink-0">
+            <div className="h-4 bg-[#0d1116] border-t border-slate-800 px-1.5 flex items-center justify-between text-[6px] font-fnaf text-slate-400 shrink-0">
               <span>RESIDENCE</span>
               <span>REC</span>
             </div>
@@ -1884,7 +2200,7 @@ export const SecretEndingScreen: React.FC<SecretEndingScreenProps> = ({
 
       {/* Subtle audio unlock hint only if autoplay was blocked */}
       {needsGesture && (
-        <div className="absolute bottom-3 right-4 z-[60] pointer-events-none font-mono text-[10px] tracking-widest text-slate-400/70">
+        <div className="absolute bottom-3 right-4 z-[60] pointer-events-none font-fnaf text-[10px] tracking-widest text-slate-400/70">
           CLICK ANYWHERE FOR AUDIO
         </div>
       )}
