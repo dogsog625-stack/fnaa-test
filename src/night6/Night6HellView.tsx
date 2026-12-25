@@ -4,6 +4,10 @@ import archiveHallwayImg from '../assets/images/archive_hallway_clean_1796811338
 import { soundEngine } from '../audio/soundEngine';
 import { CylindricalStage } from '../components/CylindricalStage';
 import {
+  MonitorFlipOverlay,
+  useMonitorFlipTransition,
+} from '../components/MonitorFlipTransition';
+import {
   DEFAULT_CURVE_STRENGTH,
   DEFAULT_HORIZONTAL_FOV,
 } from '../data/cameras';
@@ -379,6 +383,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
   // React UI state
   const [pan, setPan] = useState<number>(0);
   const [cameraOpen, setCameraOpen] = useState<boolean>(false);
+  const monitorFlip = useMonitorFlipTransition(cameraOpen, isPlaying);
   const [activeCamera, setActiveCamera] = useState<Night6CameraId>('CAM_014');
   const [flashCooldownRemaining, setFlashCooldownRemaining] = useState<number>(0);
   const [flashCurve, setFlashCurve] = useState<number>(0);
@@ -1530,7 +1535,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
     <div className="relative w-full h-full bg-black overflow-hidden select-none">
       {/* === 2D ARCHIVE BASEMENT STAGE WRAPPED IN CYLINDRICAL 2.5D PROJECTION === */}
       <div
-        className={cameraOpen && isPlaying ? 'hidden' : 'relative w-full h-full overflow-hidden touch-none'}
+        className={monitorFlip.showCameraFeed ? 'hidden' : 'relative w-full h-full overflow-hidden touch-none'}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -1539,7 +1544,7 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
         <CylindricalStage
           curveStrength={DEFAULT_CURVE_STRENGTH}
           horizontalFov={DEFAULT_HORIZONTAL_FOV}
-          enabled={!cameraOpen}
+          enabled={!monitorFlip.showCameraFeed}
         >
           <div
             className="relative -top-[2px] h-[calc(100%+4px)] transition-transform duration-200 ease-out"
@@ -2493,8 +2498,8 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
         </>
       )}
 
-      {/* FNaC 2-Style 2D CCTV Camera Monitor Overlay */}
-      {cameraOpen && isPlaying && (
+      {/* FNaC 2-Style 2D CCTV Camera Monitor Overlay (hidden until flip-up locks in, hides instantly on close) */}
+      {monitorFlip.showCameraFeed && (
         <Night6CctvOverlay
           activeCamera={activeCamera}
           phones={phones}
@@ -2509,6 +2514,11 @@ export const Night6HellView: React.FC<Night6HellViewProps> = ({
           shadowWynceVariant={shadowWynceVariant}
           onShadowWyncePosterClick={handleShadowWyncePosterClick}
         />
+      )}
+
+      {/* FNaF 1-style 3D Tablet Monitor Flip-Up (0.22s) / Flip-Down (0.18s) Transition */}
+      {isPlaying && (
+        <MonitorFlipOverlay phase={monitorFlip.phase} runId={monitorFlip.runId} />
       )}
 
       {/* Office-Only UI Controls (Z-Flash Cooldown & Prop Whisper) */}

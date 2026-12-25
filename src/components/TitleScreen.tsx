@@ -73,6 +73,7 @@ interface TitleScreenProps {
   initialNight6Levels?: CustomNight6Levels;
   audioPaused?: boolean;
   onOpenSecretEnding?: () => void;
+  onGoToNight3Cutscene?: () => void;
 }
 
 type HeadId = 'left' | 'middle' | 'right';
@@ -199,6 +200,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   initialNight6Levels,
   audioPaused = false,
   onOpenSecretEnding,
+  onGoToNight3Cutscene,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
@@ -941,24 +943,44 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </button>
             )}
 
-            {onOpenSecretEnding && (
+            {(onOpenSecretEnding || onGoToNight3Cutscene) && (
               <div className="mt-1 flex flex-col items-start gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playCameraSwitch();
-                    onOpenSecretEnding();
-                  }}
-                  className="group relative py-1 pl-0 pr-3 bg-transparent border-0 text-slate-300/80 hover:text-white font-mono text-sm tracking-wider flex items-center transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-full pr-2 inline-block text-right opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity pointer-events-none"
+                {onOpenSecretEnding && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playCameraSwitch();
+                      onOpenSecretEnding();
+                    }}
+                    className="group relative py-1 pl-0 pr-3 bg-transparent border-0 text-slate-300/80 hover:text-white font-mono text-sm tracking-wider flex items-center transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]"
                   >
-                    &gt;&gt;
-                  </span>
-                  <span>Go to Secret Ending</span>
-                </button>
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-full pr-2 inline-block text-right opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity pointer-events-none"
+                    >
+                      &gt;&gt;
+                    </span>
+                    <span>Go to Secret Ending</span>
+                  </button>
+                )}
+                {onGoToNight3Cutscene && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playCameraSwitch();
+                      onGoToNight3Cutscene();
+                    }}
+                    className="group relative py-1 pl-0 pr-3 bg-transparent border-0 text-slate-300/80 hover:text-white font-mono text-sm tracking-wider flex items-center transition-colors active:scale-95 cursor-pointer whitespace-nowrap focus:outline-none [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-full pr-2 inline-block text-right opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity pointer-events-none"
+                    >
+                      &gt;&gt;
+                    </span>
+                    <span>Go to Night 3 Cutscene</span>
+                  </button>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-wider text-slate-300/75 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
                   <button

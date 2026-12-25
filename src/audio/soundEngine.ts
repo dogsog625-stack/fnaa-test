@@ -422,7 +422,7 @@ class SoundEngine {
   private ensureNight1CallAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     if (!this.night1CallAudio) {
-      this.night1CallAudio = new Audio('/assets/aistudio/dexter2_69632e83.mp3');
+      this.night1CallAudio = new Audio('/assets/aistudio/night_1_fr_724e6c57.wav');
       this.night1CallAudio.preload = 'auto';
       this.night1CallAudio.loop = false;
       this.night1CallAudio.volume = this.isMuted ? 0 : 0.9;
@@ -433,7 +433,7 @@ class SoundEngine {
   private ensureNight2CallAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     if (!this.night2CallAudio) {
-      this.night2CallAudio = new Audio('/assets/aistudio/dexter__1__254db90a.mp3');
+      this.night2CallAudio = new Audio('/assets/aistudio/night_2_fr_70f4a431.wav');
       this.night2CallAudio.preload = 'auto';
       this.night2CallAudio.loop = false;
       this.night2CallAudio.volume = this.isMuted ? 0 : 0.9;
@@ -444,7 +444,7 @@ class SoundEngine {
   private ensureNight3CallAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     if (!this.night3CallAudio) {
-      this.night3CallAudio = new Audio('/assets/aistudio/night_3_886b0a6a.mp3');
+      this.night3CallAudio = new Audio('/assets/aistudio/night_3_fr_c78096be.wav');
       this.night3CallAudio.preload = 'auto';
       this.night3CallAudio.loop = false;
       this.night3CallAudio.volume = this.isMuted ? 0 : 0.9;
@@ -455,7 +455,7 @@ class SoundEngine {
   private ensureNight4CallAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     if (!this.night4CallAudio) {
-      this.night4CallAudio = new Audio('/assets/aistudio/night_4_cc119f63.mp3');
+      this.night4CallAudio = new Audio('/assets/aistudio/night_4_fr_0854fbfa.wav');
       this.night4CallAudio.preload = 'auto';
       this.night4CallAudio.loop = false;
       this.night4CallAudio.volume = this.isMuted ? 0 : 0.9;
@@ -1789,13 +1789,10 @@ class SoundEngine {
     }
 
     let settled = false;
-    let fallbackId = 0;
 
     const cleanup = () => {
-      window.clearTimeout(fallbackId);
       audio.removeEventListener('ended', finish);
       audio.removeEventListener('error', finish);
-      audio.removeEventListener('loadedmetadata', scheduleFallback);
     };
 
     const finish = () => {
@@ -1805,14 +1802,6 @@ class SoundEngine {
       onEnded();
     };
 
-    const scheduleFallback = () => {
-      if (settled) return;
-      window.clearTimeout(fallbackId);
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        fallbackId = window.setTimeout(finish, Math.ceil(audio.duration * 1000) + 750);
-      }
-    };
-
     if (audio.ended && audio.currentTime > 0) {
       finish();
       return () => {};
@@ -1820,8 +1809,6 @@ class SoundEngine {
 
     audio.addEventListener('ended', finish);
     audio.addEventListener('error', finish);
-    audio.addEventListener('loadedmetadata', scheduleFallback);
-    scheduleFallback();
 
     return () => {
       settled = true;

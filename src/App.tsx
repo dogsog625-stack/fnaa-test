@@ -25,6 +25,10 @@ import { Night4CutsceneScreen } from './components/Night4CutsceneScreen';
 import { Night6NeutralEndingScreen } from './components/Night6NeutralEndingScreen';
 import { SecretEndingScreen } from './components/SecretEndingScreen';
 import { ItsMeOverlay } from './components/ItsMeOverlay';
+import {
+  MonitorFlipOverlay,
+  useMonitorFlipTransition,
+} from './components/MonitorFlipTransition';
 import { OfficeView } from './components/OfficeView';
 import { StartupWarningScreen } from './components/StartupWarningScreen';
 import { prewarmTitleHeadCrops, TitleScreen } from './components/TitleScreen';
@@ -334,6 +338,10 @@ export default function App() {
   const [fanOn, setFanOn] = useState<boolean>(true);
   const [cameraOpen, setCameraOpen] = useState<boolean>(false);
   const [activeCamera, setActiveCamera] = useState<CameraId>('CAM_1A');
+  const monitorFlip = useMonitorFlipTransition(
+    cameraOpen,
+    gameState === 'PLAYING' && !isNight6EngineActive(selectedNight, customNightMode)
+  );
 
   // Shift Telemetry & AI
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -1068,6 +1076,20 @@ export default function App() {
     soundEngine.setCallMuted(true);
     setNightCallMuted(true);
   }, []);
+
+  const handleSkipNight = useCallback(() => {
+    const { gameState: curState, selectedNight: curNight } = stateRef.current;
+    if (curState !== 'PLAYING' || curNight < 1 || curNight > 5) return;
+    soundEngine.playCameraSwitch();
+    setBeatenNights((prev) => {
+      if (prev.has(curNight)) return prev;
+      const next = new Set(prev);
+      next.add(curNight);
+      saveBeatenNights(next);
+      return next;
+    });
+    startNight(curNight + 1);
+  }, [startNight]);
 
   const triggerPowerOut = useCallback(() => {
     if (stateRef.current.gameState !== 'PLAYING') return;
@@ -2229,6 +2251,7 @@ export default function App() {
           soundEngine.stopRandomAmbience();
           setGameState('SECRET_ENDING');
         }}
+        onGoToNight3Cutscene={triggerNight3Cutscene}
       />
     );
   } else if (gameState === 'NIGHT_1_NEWSPAPER') {
@@ -2310,7 +2333,7 @@ export default function App() {
       ? customClassicLevels.golden_wynce > 0
       : selectedNight === 5;
     const hideOfficeUnderlay =
-      (!isNight6View && cameraOpen && gameState === 'PLAYING') ||
+      (!isNight6View && monitorFlip.showCameraFeed) ||
       (gameState === 'JUMPSCARE' && attacker === 'white_tai');
 
     stageContent = (
@@ -2385,13 +2408,13 @@ export default function App() {
               cameraCount={selectedNight >= 2 ? 8 : 7}
               curveStrength={DEFAULT_CURVE_STRENGTH}
               horizontalFov={DEFAULT_HORIZONTAL_FOV}
-              projectionEnabled={!cameraOpen}
+              projectionEnabled={!monitorFlip.showCameraFeed}
             />
           )}
         </div>
 
         {/* Functional Surveillance Overlay (Nights 1-5 & Custom Night Classic) */}
-        {!isNight6View && cameraOpen && gameState === 'PLAYING' && (
+        {!isNight6View && monitorFlip.showCameraFeed && (
           <div className="absolute -inset-[2px] z-20 overflow-hidden bg-black">
             <CameraMonitor
               night={selectedNight}
@@ -2406,6 +2429,11 @@ export default function App() {
               movementStaticUntilByCameraRef={cctvStaticUntilRef}
             />
           </div>
+        )}
+
+        {/* FNaF 1-style 3D Tablet Monitor Flip-Up (0.22s) / Flip-Down (0.18s) Transition */}
+        {!isNight6View && gameState === 'PLAYING' && (
+          <MonitorFlipOverlay phase={monitorFlip.phase} runId={monitorFlip.runId} />
         )}
 
         {/* Night 1 & Night 2: White Bar Glitch Overlay during final 3 seconds of Funtime Ng Armed */}
@@ -2428,22 +2456,32 @@ export default function App() {
           </div>
         )}
 
-        {/* Top-Left Utility Button (Mute Call on repeat N1-4) */}
+        {/* Top-Left Utility Buttons (Skip Night on N1-5, Mute Call on repeat N1-4) */}
         {gameState === 'PLAYING' &&
+          !isNight6View &&
           selectedNight >= 1 &&
-          selectedNight <= 4 &&
-          isRepeatNightPlay &&
-          nightCallPlaying &&
-          !nightCallMuted &&
+          selectedNight <= 5 &&
           !cameraOpen && (
-            <div className="absolute top-4 left-4 z-[70]">
+            <div className="absolute top-4 left-4 z-[70] flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleMuteCall}
+                onClick={handleSkipNight}
                 className="px-3.5 py-1.5 rounded-xs border border-white bg-transparent text-white hover:opacity-80 active:scale-95 font-display tracking-wider text-base transition-all cursor-pointer"
               >
-                Mute Call
+                Skip Night
               </button>
+              {selectedNight <= 4 &&
+                isRepeatNightPlay &&
+                nightCallPlaying &&
+                !nightCallMuted && (
+                  <button
+                    type="button"
+                    onClick={handleMuteCall}
+                    className="px-3.5 py-1.5 rounded-xs border border-white bg-transparent text-white hover:opacity-80 active:scale-95 font-display tracking-wider text-base transition-all cursor-pointer"
+                  >
+                    Mute Call
+                  </button>
+                )}
             </div>
           )}
 

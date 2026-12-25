@@ -11,50 +11,175 @@ interface TextPlacement {
   heightPx: number;
 }
 
-// Pixel-exact "IT'S ME" bitmap extracted from /assets/aistudio/image_ea642fbc.png (viewBox 644x107, 10 rows)
-const ITS_ME_SVG_RUNS: ReadonlyArray<readonly [number, number, number]> = [
-  // Row 0
-  [1, 0, 53], [75, 0, 97], [216, 0, 10], [289, 0, 42], [343, 0, 10], [462, 0, 22], [539, 0, 20], [568, 0, 75],
-  // Row 1
-  [22, 1, 10], [75, 1, 10], [118, 1, 10], [162, 1, 10], [216, 1, 10], [278, 1, 10], [332, 1, 21], [474, 1, 10], [539, 1, 10], [580, 1, 10], [633, 1, 10],
-  // Row 2
-  [22, 2, 10], [118, 2, 10], [216, 2, 10], [278, 2, 10], [343, 2, 10], [474, 2, 21], [528, 2, 21], [580, 2, 10],
-  // Row 3
-  [22, 3, 10], [118, 3, 10], [216, 3, 10], [278, 3, 10], [474, 3, 21], [528, 3, 21], [580, 3, 10], [611, 3, 10],
-  // Row 4
-  [22, 4, 10], [118, 4, 10], [289, 4, 31], [474, 4, 10], [496, 4, 10], [517, 4, 10], [539, 4, 10], [580, 4, 41],
-  // Row 5
-  [22, 5, 10], [118, 5, 10], [321, 5, 21], [474, 5, 10], [496, 5, 10], [517, 5, 10], [539, 5, 10], [580, 5, 10], [611, 5, 10],
-  // Row 6
-  [22, 6, 10], [118, 6, 10], [343, 6, 10], [474, 6, 10], [506, 6, 10], [539, 6, 10], [580, 6, 10],
-  // Row 7
-  [22, 7, 10], [118, 7, 10], [278, 7, 10], [343, 7, 10], [474, 7, 10], [506, 7, 10], [539, 7, 10], [580, 7, 10],
-  // Row 8
-  [22, 8, 10], [118, 8, 10], [278, 8, 21], [343, 8, 10], [474, 8, 10], [539, 8, 10], [580, 8, 10], [633, 8, 10],
-  // Row 9
-  [1, 9, 53], [97, 9, 54], [278, 9, 10], [300, 9, 42], [462, 9, 33], [528, 9, 31], [568, 9, 75],
-];
+// Crisp 10-row monochrome pixel glyphs for "001 WAS HERE"
+const PIXEL_GLYPHS: Record<string, readonly string[]> = {
+  '0': [
+    '.####.',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '.####.',
+  ],
+  '1': [
+    '..##.',
+    '.###.',
+    '####.',
+    '..##.',
+    '..##.',
+    '..##.',
+    '..##.',
+    '..##.',
+    '..##.',
+    '#####',
+  ],
+  ' ': [
+    '...',
+    '...',
+    '...',
+    '...',
+    '...',
+    '...',
+    '...',
+    '...',
+    '...',
+    '...',
+  ],
+  W: [
+    '#.....#',
+    '#.....#',
+    '#.....#',
+    '#..#..#',
+    '#..#..#',
+    '#..#..#',
+    '#.###.#',
+    '#.###.#',
+    '###.###',
+    '.#...#.',
+  ],
+  A: [
+    '.####.',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '######',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+  ],
+  S: [
+    '.####.',
+    '##..##',
+    '##....',
+    '##....',
+    '.####.',
+    '....##',
+    '....##',
+    '....##',
+    '##..##',
+    '.####.',
+  ],
+  H: [
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+    '######',
+    '######',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+  ],
+  E: [
+    '######',
+    '##....',
+    '##....',
+    '##....',
+    '#####.',
+    '#####.',
+    '##....',
+    '##....',
+    '##....',
+    '######',
+  ],
+  R: [
+    '#####.',
+    '##..##',
+    '##..##',
+    '##..##',
+    '#####.',
+    '##.##.',
+    '##..##',
+    '##..##',
+    '##..##',
+    '##..##',
+  ],
+};
 
-const ITS_ME_ASPECT = 644 / 107;
-const ITS_ME_ROW_HEIGHT = 10.7;
+const HALLUCINATION_TEXT = '001 WAS HERE';
+const GLYPH_GAP = 1.6;
+const CELL_SIZE = 10.7;
+
+const { runs: WORDMARK_SVG_RUNS, totalWidth: WORDMARK_VIEWBOX_W } = (() => {
+  const runs: Array<[number, number, number]> = [];
+  let cursorX = 0;
+  for (let i = 0; i < HALLUCINATION_TEXT.length; i++) {
+    const ch = HALLUCINATION_TEXT[i];
+    const glyph = PIXEL_GLYPHS[ch];
+    if (!glyph) continue;
+    const widthCols = glyph[0].length;
+    for (let row = 0; row < glyph.length; row++) {
+      const line = glyph[row];
+      let runStart = -1;
+      for (let col = 0; col <= widthCols; col++) {
+        const filled = col < widthCols && line[col] === '#';
+        if (filled && runStart === -1) {
+          runStart = col;
+        } else if (!filled && runStart !== -1) {
+          runs.push([
+            Number(((cursorX + runStart) * CELL_SIZE).toFixed(2)),
+            row,
+            Number(((col - runStart) * CELL_SIZE).toFixed(2)),
+          ]);
+          runStart = -1;
+        }
+      }
+    }
+    cursorX += widthCols + (i < HALLUCINATION_TEXT.length - 1 ? GLYPH_GAP : 0);
+  }
+  return {
+    runs,
+    totalWidth: Math.ceil(cursorX * CELL_SIZE),
+  };
+})();
+
+const WORDMARK_VIEWBOX_H = 107;
+const ITS_ME_ASPECT = WORDMARK_VIEWBOX_W / WORDMARK_VIEWBOX_H;
 
 const ItsMePixelWordmark: React.FC<{
   heightPx: number;
   fill?: string;
 }> = ({ heightPx, fill = '#ffffff' }) => (
   <svg
-    viewBox="0 0 644 107"
+    viewBox={`0 0 ${WORDMARK_VIEWBOX_W} ${WORDMARK_VIEWBOX_H}`}
     width={Math.round(heightPx * ITS_ME_ASPECT)}
     height={heightPx}
     shapeRendering="crispEdges"
     aria-hidden="true"
     style={{ display: 'block', overflow: 'visible' }}
   >
-    {ITS_ME_SVG_RUNS.map(([x, row, w], idx) => (
+    {WORDMARK_SVG_RUNS.map(([x, row, w], idx) => (
       <rect
         key={idx}
         x={x}
-        y={Number((row * ITS_ME_ROW_HEIGHT).toFixed(2))}
+        y={Number((row * CELL_SIZE).toFixed(2))}
         width={w}
         height={10.8}
         fill={fill}
@@ -68,52 +193,52 @@ const PERIPHERAL_PLACEMENTS: readonly TextPlacement[] = [
   // Top-left corner
   {
     style: { top: '5%', left: '3%' },
-    heightPx: 86,
+    heightPx: 62,
   },
   // Top-center high
   {
     style: { top: '3%', left: '50%' },
-    heightPx: 88,
+    heightPx: 66,
   },
   // Top-right corner
   {
     style: { top: '5%', right: '3%' },
-    heightPx: 86,
+    heightPx: 62,
   },
   // Bottom-left corner
   {
     style: { bottom: '6%', left: '3%' },
-    heightPx: 86,
+    heightPx: 62,
   },
   // Bottom-center low
   {
     style: { bottom: '3%', left: '50%' },
-    heightPx: 88,
+    heightPx: 66,
   },
   // Bottom-right corner
   {
     style: { bottom: '6%', right: '3%' },
-    heightPx: 86,
+    heightPx: 62,
   },
   // Upper-left edge
   {
     style: { top: '24%', left: '2%' },
-    heightPx: 54,
+    heightPx: 42,
   },
   // Upper-right edge
   {
     style: { top: '24%', right: '2%' },
-    heightPx: 54,
+    heightPx: 42,
   },
   // Lower-left edge
   {
     style: { bottom: '24%', left: '2%' },
-    heightPx: 54,
+    heightPx: 42,
   },
   // Lower-right edge
   {
     style: { bottom: '24%', right: '2%' },
-    heightPx: 54,
+    heightPx: 42,
   },
 ];
 
@@ -291,7 +416,7 @@ export const ItsMeOverlay: React.FC<ItsMeOverlayProps> = ({ active }) => {
         }}
       />
 
-      {/* High-contrast monochrome IT'S ME wordmark reusing exact bitmap font from image_ea642fbc.png (peripheral zones only) */}
+      {/* High-contrast monochrome "001 WAS HERE" pixel wordmark (peripheral zones only) */}
       {frame.showText && (
         <>
           {frame.showGhostCopy && (

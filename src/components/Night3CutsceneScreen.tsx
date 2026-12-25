@@ -71,6 +71,7 @@ interface AxcelPoster {
   topTitle: string;
   bottomTitle: string;
   variant: PosterVariant;
+  subtleMark?: React.ReactNode;
 }
 
 const AXCEL_POSTERS: AxcelPoster[] = [
@@ -95,6 +96,22 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     topTitle: 'MEET OUR HEAD',
     bottomTitle: 'Mr. Wynce!',
     variant: 'trio_heads',
+    subtleMark: (
+      <text
+        x="148"
+        y="50"
+        textAnchor="end"
+        fill="#334155"
+        opacity="0.58"
+        fontFamily="'Courier New', monospace"
+        fontSize="8.5"
+        fontWeight="900"
+        letterSpacing="0.8"
+        transform="rotate(-7 140 50)"
+      >
+        001
+      </text>
+    ),
   },
   {
     id: 'p3',
@@ -128,6 +145,23 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     topTitle: 'MY DAY AT THE NEW',
     bottomTitle: "Wynce's Hall!",
     variant: 'golden_wynce',
+    subtleMark: (
+      <g transform="rotate(-2.2 82 157)">
+        <text
+          x="82"
+          y="157"
+          textAnchor="middle"
+          fill="#991b1b"
+          opacity="0.82"
+          fontFamily="'Courier New', monospace"
+          fontSize="8.6"
+          fontWeight="900"
+          letterSpacing="0.4"
+        >
+          GOLDEN WYNCE IS COMING
+        </text>
+      </g>
+    ),
   },
   {
     id: 'p6',
@@ -150,6 +184,21 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     topTitle: 'MY DAY AT THE NEW',
     bottomTitle: 'Axcel Night Shift!',
     variant: 'axcel_rules',
+    subtleMark: (
+      <text
+        x="24"
+        y="148"
+        fill="#7f1d1d"
+        opacity="0.78"
+        fontFamily="'Courier New', monospace"
+        fontSize="9.5"
+        fontWeight="900"
+        letterSpacing="0.7"
+        transform="rotate(-1.8 68 148)"
+      >
+        001 WAS HERE
+      </text>
+    ),
   },
   {
     id: 'p8',
@@ -172,6 +221,21 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     topTitle: 'MY DAY AT THE NEW',
     bottomTitle: 'Funtime Show!',
     variant: 'funtime_ng',
+    subtleMark: (
+      <text
+        x="16"
+        y="156"
+        fill="#334155"
+        opacity="0.6"
+        fontFamily="'Courier New', monospace"
+        fontSize="8"
+        fontWeight="800"
+        letterSpacing="0.9"
+        transform="rotate(2.4 34 156)"
+      >
+        17BP001
+      </text>
+    ),
   },
   {
     id: 'p10',
@@ -183,6 +247,24 @@ const AXCEL_POSTERS: AxcelPoster[] = [
     topTitle: 'HE IS ALWAYS',
     bottomTitle: 'Watching You!',
     variant: 'golden_wynce',
+    subtleMark: (
+      <g>
+        <text
+          x="81"
+          y="156"
+          textAnchor="middle"
+          fill="#7f1d1d"
+          opacity="0.74"
+          fontFamily="'Courier New', monospace"
+          fontSize="8.4"
+          fontWeight="900"
+          letterSpacing="0.9"
+          transform="rotate(-2.5 81 156)"
+        >
+          001 // IT&apos;S HIM
+        </text>
+      </g>
+    ),
   },
 ];
 
@@ -804,6 +886,8 @@ export const Night3CutsceneScreen: React.FC<Night3CutsceneScreenProps> = ({
               </text>
               {/* Center child illustration */}
               {renderPosterArt(poster.variant)}
+              {/* Optional subtle handwritten 001 / Golden Wynce mark inside poster */}
+              {poster.subtleMark}
               {/* Bottom school signature */}
               <text
                 x={poster.w / 2}

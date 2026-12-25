@@ -115,7 +115,7 @@ export const SHADOW_WYNCE_CAM_014_SRCS = [
 ] as const;
 
 export const SHADOW_WYNCE_HALL_SRC =
-  '/assets/aistudio/shadow_wynce_fr_576a12ca.webp';
+  '/assets/aistudio/shadow_wynce_in_hallway_ee2e0b40.webp';
 
 export const SHADOW_WYNCE_SOUND_SRC =
   '/assets/aistudio/Phantom_Puppet_Sound_ff7dc5f8.mp3';
